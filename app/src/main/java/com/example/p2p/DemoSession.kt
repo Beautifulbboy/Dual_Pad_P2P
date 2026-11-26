@@ -109,6 +109,7 @@ class DemoSession(
   private var connectTimeoutJob: Job? = null
   private var displayKeepAliveJob: Job? = null
   private var discoveryLoopJob: Job? = null
+  private var exitJob: Job? = null
   private var activeServerBindIp: String? = null
 
   fun initialize() {
@@ -160,6 +161,8 @@ class DemoSession(
   }
 
   fun enterController(deviceName: String) {
+    exitJob?.cancel()
+    exitJob = null
     initialize()
     manualDisconnectInProgress = false
     setLocalDeviceName(deviceName)
@@ -189,6 +192,8 @@ class DemoSession(
   }
 
   fun enterDisplay(deviceName: String) {
+    exitJob?.cancel()
+    exitJob = null
     initialize()
     manualDisconnectInProgress = false
     setLocalDeviceName(deviceName)
@@ -212,24 +217,27 @@ class DemoSession(
   }
 
   fun exitRole() {
-    scope.launch {
-      disconnectInternal(removeGroup = true, preserveDisplayImage = false)
-      _displayedCommand.value = null
-      _discoveredPeers.value = emptyList()
-      updateConnectionState {
-        it.copy(
-          phase = ConnectionPhase.IDLE,
-          role = null,
-          peerName = null,
-          peerAddress = null,
-          sessionId = null,
-          groupInfo = null,
-          socketConnected = false,
-          lastError = null
-        )
-      }
-      appendLog(LogCategory.SESSION, "Returned to role selection")
+    manualDisconnectInProgress = true
+    _displayedCommand.value = null
+    _discoveredPeers.value = emptyList()
+    updateConnectionState {
+      it.copy(
+        phase = ConnectionPhase.IDLE,
+        role = null,
+        peerName = null,
+        peerAddress = null,
+        sessionId = null,
+        groupInfo = null,
+        socketConnected = false,
+        lastError = null
+      )
     }
+    exitJob?.cancel()
+    exitJob =
+      scope.launch {
+        disconnectInternal(removeGroup = true, preserveDisplayImage = false)
+        appendLog(LogCategory.SESSION, "Returned to role selection")
+      }
   }
 
   override suspend fun startWaiting() {
@@ -625,11 +633,14 @@ class DemoSession(
       ) {
         return
       }
+      val needsGoServerStart = info.isGroupOwner && !transport.isServerRunning() && activeServerBindIp != info.groupOwnerAddress
       if (previousGroup?.groupFormed != true ||
+        needsGoServerStart ||
         _connectionState.value.phase == ConnectionPhase.CONNECTING ||
         _connectionState.value.phase == ConnectionPhase.WAITING ||
         _connectionState.value.phase == ConnectionPhase.DISCOVERING ||
-        _connectionState.value.phase == ConnectionPhase.DISCONNECTED
+        _connectionState.value.phase == ConnectionPhase.DISCONNECTED ||
+        _connectionState.value.phase == ConnectionPhase.ERROR
       ) {
         connectTimeoutJob?.cancel()
         connectTimeoutJob = null
@@ -695,7 +706,7 @@ class DemoSession(
       handleOperationalError("MISSING_GO_ADDRESS", "Group formed but groupOwnerAddress is null")
       return
     }
-    updateConnectionState { it.copy(phase = ConnectionPhase.SOCKET_CONNECTING) }
+    updateConnectionState { it.copy(phase = ConnectionPhase.SOCKET_CONNECTING, lastError = null) }
     val sessionProvider: () -> String = {
       if (_connectionState.value.role == DeviceRole.CONTROLLER) {
         activeControllerSessionId
@@ -1022,9 +1033,13 @@ class DemoSession(
           if (!latestGroup.groupFormed) return@launch
 
           startSocketForGroup(latestGroup)
-          // Give the connection attempt time before next backoff iteration
-          delay(2_500L)
-          if (_connectionState.value.socketConnected) return@launch
+          // Wait long enough for SocketTransport's retry window without cancelling in-flight connect
+          var waitedMs = 0L
+          while (waitedMs < 7_000L) {
+            delay(300L)
+            waitedMs += 300L
+            if (manualDisconnectInProgress || _connectionState.value.socketConnected) return@launch
+          }
         }
         if (!_connectionState.value.socketConnected && !manualDisconnectInProgress) {
           appendLog(LogCategory.ERR, "Socket reconnect exhausted; awaiting manual retry")
@@ -1039,6 +1054,9 @@ class DemoSession(
   }
 
   override fun onSocketError(code: String, message: String) {
+    if (code == "SERVER_BIND_FAILED") {
+      activeServerBindIp = null
+    }
     appendLog(LogCategory.ERR, "Socket error [$code]: $message")
     emitEvent(P2pEvent.ErrorOccurred(code, message))
     updateConnectionState { it.copy(lastError = "$code: $message") }

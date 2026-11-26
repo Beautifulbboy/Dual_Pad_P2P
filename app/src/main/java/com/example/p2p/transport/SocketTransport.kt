@@ -143,37 +143,61 @@ class SocketTransport(
 
   private suspend fun bindServerWithRetry(bindAddress: InetAddress?, port: Int): ServerSocket {
     var lastError: IOException? = null
-    repeat(3) { attempt ->
-      val server = ServerSocket()
-      server.reuseAddress = true
-      try {
-        if (bindAddress != null) {
-          try {
-            server.bind(InetSocketAddress(bindAddress, port), 4)
-            callbacks.onLog(
-              LogCategory.SOCK,
-              "TCP ServerSocket bound to P2P interface ${bindAddress.hostAddress}:$port"
-            )
-            return server
-          } catch (e: IOException) {
-            callbacks.onLog(
-              LogCategory.SOCK,
-              "Bind to ${bindAddress.hostAddress}:$port failed (${e.message}), retrying wildcard bind"
-            )
-            server.bind(InetSocketAddress(port), 4)
-            return server
+    val maxAttempts = 8
+    repeat(maxAttempts) { attempt ->
+      if (bindAddress != null) {
+        val specificServer = ServerSocket()
+        specificServer.reuseAddress = true
+        try {
+          specificServer.bind(InetSocketAddress(bindAddress, port), 4)
+          callbacks.onLog(
+            LogCategory.SOCK,
+            "TCP ServerSocket bound to P2P interface ${bindAddress.hostAddress}:$port"
+          )
+          return specificServer
+        } catch (e: IOException) {
+          lastError = e
+          runCatching { specificServer.close() }
+          callbacks.onLog(
+            LogCategory.SOCK,
+            "Bind to ${bindAddress.hostAddress}:$port failed on attempt ${attempt + 1}/$maxAttempts (${e.message})"
+          )
+          // After giving the P2P interface one brief retry to bring up 192.168.49.1,
+          // fall back to a FRESH wildcard ServerSocket (Android closes a ServerSocket when bind() fails).
+          if (attempt >= 1) {
+            val wildcardServer = ServerSocket()
+            wildcardServer.reuseAddress = true
+            try {
+              wildcardServer.bind(InetSocketAddress(port), 4)
+              callbacks.onLog(
+                LogCategory.SOCK,
+                "TCP ServerSocket bound to wildcard 0.0.0.0:$port (fallback after ${bindAddress.hostAddress} bind failed)"
+              )
+              return wildcardServer
+            } catch (wildcardErr: IOException) {
+              lastError = wildcardErr
+              runCatching { wildcardServer.close() }
+              callbacks.onLog(
+                LogCategory.SOCK,
+                "Wildcard bind :$port failed on attempt ${attempt + 1}/$maxAttempts (${wildcardErr.message})"
+              )
+            }
           }
-        } else {
-          server.bind(InetSocketAddress(port), 4)
+        }
+      } else {
+        val wildcardServer = ServerSocket()
+        wildcardServer.reuseAddress = true
+        try {
+          wildcardServer.bind(InetSocketAddress(port), 4)
           callbacks.onLog(LogCategory.SOCK, "TCP ServerSocket bound on port $port")
-          return server
+          return wildcardServer
+        } catch (e: IOException) {
+          lastError = e
+          runCatching { wildcardServer.close() }
         }
-      } catch (e: IOException) {
-        lastError = e
-        runCatching { server.close() }
-        if (attempt < 2) {
-          delay(250L)
-        }
+      }
+      if (attempt < maxAttempts - 1) {
+        delay(350L)
       }
     }
     throw lastError ?: IOException("Unable to bind ServerSocket on port $port")
@@ -182,7 +206,7 @@ class SocketTransport(
   fun connectClient(
     hostAddress: String,
     port: Int = ProtocolConstants.SERVICE_PORT,
-    connectTimeoutMs: Int = 5_000,
+    connectTimeoutMs: Int = 3_500,
     sessionIdProvider: () -> String
   ) {
     val previousAccept = acceptJob
@@ -211,7 +235,7 @@ class SocketTransport(
         runCatching { oldServer?.close() }
 
         var lastException: Exception? = null
-        val maxAttempts = 3
+        val maxAttempts = 8
         for (attempt in 1..maxAttempts) {
           if (!isActive || isClosed.get()) return@launch
           var socket: Socket? = null
@@ -231,8 +255,12 @@ class SocketTransport(
           } catch (e: Exception) {
             runCatching { socket?.close() }
             lastException = e
+            callbacks.onLog(
+              LogCategory.SOCK,
+              "TCP connect attempt $attempt/$maxAttempts failed: ${e.message}"
+            )
             if (attempt < maxAttempts && !isClosed.get()) {
-              delay(450L)
+              delay(650L)
             }
           }
         }
