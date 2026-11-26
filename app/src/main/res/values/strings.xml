@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Dual Pad P2P Demo</string>
+    <string name="app_subtitle">双 Pad 本地通信测试</string>
+    <string name="role_controller">主控端</string>
+    <string name="role_display">展示端</string>
+    <string name="waiting_for_image">等待主控端选择图片</string>
+</resources>

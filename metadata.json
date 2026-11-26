@@ -1,0 +1,6 @@
+{
+  "name": "Dual Pad P2P Demo",
+  "description": "Android dual-tablet Wi-Fi Direct (Wi-Fi P2P) + local TCP Socket PoC for offline peer discovery, connection, and real-time image stimulus synchronization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

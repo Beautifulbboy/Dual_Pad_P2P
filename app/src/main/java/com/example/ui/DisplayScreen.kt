@@ -1,0 +1,273 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.p2p.model.ConnectionPhase
+import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.DisplayedImageCommand
+import com.example.p2p.model.LogEntry
+import com.example.p2p.model.SupportInfo
+import com.example.ui.theme.LabBackground
+import com.example.ui.theme.LabCyan
+import com.example.ui.theme.LabOutline
+import com.example.ui.theme.LabSurface
+import com.example.ui.theme.LabSurfaceElevated
+import com.example.ui.theme.LabTextMuted
+import com.example.ui.theme.LabTextSecondary
+
+@Composable
+fun DisplayScreen(
+  connectionState: ConnectionState,
+  supportInfo: SupportInfo,
+  displayedCommand: DisplayedImageCommand?,
+  logs: List<LogEntry>,
+  onExit: () -> Unit,
+  onDisconnect: () -> Unit,
+  onRestartWaiting: () -> Unit,
+  onImageRendered: (DisplayedImageCommand) -> Unit,
+  onClearLogs: () -> Unit,
+  onRequestPermissions: () -> Unit,
+  onOpenWifiSettings: () -> Unit,
+  onOpenLocationSettings: () -> Unit,
+  onRefreshSupport: () -> Unit
+) {
+  BackHandler { onExit() }
+  KeepScreenOnEffect()
+
+  var showLogs by rememberSaveable { mutableStateOf(false) }
+
+  // Wait until Compose applies and renders the frame with the updated image before sending ACK
+  LaunchedEffect(displayedCommand?.messageId) {
+    val cmd = displayedCommand ?: return@LaunchedEffect
+    withFrameNanos { }
+    onImageRendered(cmd)
+  }
+
+  Scaffold(
+    containerColor = Color.Black,
+    contentWindowInsets = WindowInsets.safeDrawing
+  ) { innerPadding ->
+    Column(
+      modifier = Modifier.fillMaxSize().background(LabBackground).padding(innerPadding).padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      // Compact Top Status Bar
+      Surface(
+        color = LabSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, LabOutline, RoundedCornerShape(14.dp))
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+          IconButton(
+            onClick = onExit,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("display_exit_button")
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "退出展示端",
+              tint = MaterialTheme.colorScheme.onSurface
+            )
+          }
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "展示端 · ${connectionState.localDeviceName}",
+              style = MaterialTheme.typography.titleMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            val netDetail =
+              buildString {
+                connectionState.peerName?.let { append("主控端: $it · ") }
+                val g = connectionState.groupInfo
+                if (g?.groupFormed == true) {
+                  append(if (g.isGroupOwner) "GO服务端" else "P2P客户端")
+                  g.groupOwnerAddress?.let { append(" ($it)") }
+                } else {
+                  append("广播服务 _dualpad._tcp")
+                }
+                displayedCommand?.let { append(" · 图片 ${it.imageId.code} #${it.seq}") }
+              }
+            Text(
+              text = netDetail,
+              style = MaterialTheme.typography.labelSmall,
+              color = LabTextSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+
+          ConnectionStatusPill(phase = connectionState.phase)
+
+          OutlinedButton(
+            onClick = { showLogs = !showLogs },
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("display_toggle_logs_button")
+          ) {
+            Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (showLogs) "隐藏日志" else "日志")
+          }
+
+          if (connectionState.phase == ConnectionPhase.DISCONNECTED ||
+            connectionState.phase == ConnectionPhase.ERROR ||
+            connectionState.phase == ConnectionPhase.IDLE
+          ) {
+            Button(
+              onClick = onRestartWaiting,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("display_rewait_button")
+            ) {
+              Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("重新等待连接")
+            }
+          } else {
+            OutlinedButton(
+              onClick = onRestartWaiting,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("display_reset_p2p_button")
+            ) {
+              Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("重置广播")
+            }
+            DisconnectButton(onClick = onDisconnect)
+          }
+        }
+      }
+
+      if (!supportInfo.isReadyForP2p || !supportInfo.locationEnabled) {
+        SystemReadinessCard(
+          supportInfo = supportInfo,
+          onRequestPermissions = onRequestPermissions,
+          onOpenWifiSettings = onOpenWifiSettings,
+          onOpenLocationSettings = onOpenLocationSettings,
+          onRefresh = onRefreshSupport
+        )
+      }
+
+      if (connectionState.phase == ConnectionPhase.DISCONNECTED ||
+        connectionState.phase == ConnectionPhase.ERROR
+      ) {
+        val bannerText =
+          if (displayedCommand != null) {
+            "连接已中断（保留最后显示的图片 ${displayedCommand.imageId.code}）：${connectionState.lastError ?: "请重新等待连接"}"
+          } else {
+            "连接已中断：${connectionState.lastError ?: "请点击重新等待连接"}"
+          }
+        WarningBanner(text = bannerText, isError = true)
+      }
+
+      // Central Large Image Viewport (ContentScale.Fit, zero cropping)
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.Black)
+            .border(1.dp, LabOutline, RoundedCornerShape(18.dp))
+            .testTag("display_image_viewport")
+      ) {
+        if (displayedCommand != null) {
+          Image(
+            painter = painterResource(id = imageDrawableRes(displayedCommand.imageId)),
+            contentDescription = "展示图片 ${displayedCommand.imageId.code}",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().padding(8.dp)
+          )
+        } else {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(24.dp)
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier
+                  .size(72.dp)
+                  .clip(RoundedCornerShape(20.dp))
+                  .background(LabSurfaceElevated)
+                  .border(1.dp, LabCyan.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+            ) {
+              Icon(
+                imageVector = Icons.Default.HourglassTop,
+                contentDescription = null,
+                tint = LabCyan,
+                modifier = Modifier.size(36.dp)
+              )
+            }
+            Text(
+              text = "等待主控端选择图片",
+              style = MaterialTheme.typography.headlineMedium,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+              text = "本机正在等待主控端发起 Wi-Fi Direct 连接并发送图片指令（无需人工点击）",
+              style = MaterialTheme.typography.bodyLarge,
+              color = LabTextMuted
+            )
+          }
+        }
+      }
+
+      if (showLogs) {
+        DebugLogPanel(
+          logs = logs,
+          expanded = true,
+          onToggleExpand = { showLogs = false },
+          onClearLogs = onClearLogs
+        )
+      }
+    }
+  }
+}
