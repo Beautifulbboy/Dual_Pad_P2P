@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.hardware.usb.UsbAccessory
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.p2p.DemoSession
@@ -12,12 +13,24 @@ import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.model.TransportMode
+import com.example.p2p.transport.ConnectionTarget
+import com.example.p2p.wired.EthernetPeer
+import com.example.p2p.wired.WiredConnectionState
+import com.example.p2p.wired.WiredSession
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val session = DemoSession(application, viewModelScope)
+  private val wiredSession = WiredSession(application, viewModelScope)
 
+  private val _selectedMode = MutableStateFlow(TransportMode.WIFI_DIRECT)
+  val selectedMode: StateFlow<TransportMode> = _selectedMode.asStateFlow()
+
+  // Wi-Fi Direct state
   val supportInfo: StateFlow<SupportInfo> = session.supportInfo
   val connectionState: StateFlow<ConnectionState> = session.connectionState
   val discoveredPeers: StateFlow<List<DiscoveredDevice>> = session.discoveredPeers
@@ -25,18 +38,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val displayedCommand: StateFlow<DisplayedImageCommand?> = session.displayedCommand
   val logs: StateFlow<List<LogEntry>> = session.logs
 
+  // Wired state (Ethernet / USB AOA)
+  val wiredState: StateFlow<WiredConnectionState> = wiredSession.connectionState
+  val ethernetPeers: StateFlow<List<EthernetPeer>> = wiredSession.ethernetPeers
+  val wiredTelemetry: StateFlow<ControllerTelemetry> = wiredSession.telemetry
+  val wiredDisplayedCommand: StateFlow<DisplayedImageCommand?> = wiredSession.displayedCommand
+  val wiredLogs: StateFlow<List<LogEntry>> = wiredSession.logs
+
   init {
     session.initialize()
+  }
+
+  fun selectMode(mode: TransportMode) {
+    if (_selectedMode.value == mode &&
+      connectionState.value.role == null &&
+      wiredState.value.role == null
+    ) {
+      wiredSession.probeHomeReadiness(mode)
+      return
+    }
+    // Mutually exclusive teardown before switching
+    session.exitRole()
+    wiredSession.exitRole()
+    _selectedMode.value = mode
+    wiredSession.probeHomeReadiness(mode)
   }
 
   fun refreshSystemStatus() {
     val info = session.refreshSupport()
     val state = session.connectionState.value
-    if (state.role == com.example.p2p.model.DeviceRole.DISPLAY &&
+    if (_selectedMode.value == TransportMode.WIFI_DIRECT &&
+      state.role == DeviceRole.DISPLAY &&
       state.phase == com.example.p2p.model.ConnectionPhase.ERROR &&
       info.isReadyForP2p
     ) {
       viewModelScope.launch { session.startWaiting() }
+    }
+    if (_selectedMode.value == TransportMode.ETHERNET) {
+      wiredSession.refreshEthernetLink()
+    } else if (_selectedMode.value == TransportMode.USB_AOA) {
+      wiredSession.refreshUsbProbe()
     }
   }
 
@@ -46,18 +87,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun updateLocalDeviceName(name: String) {
     session.setLocalDeviceName(name)
+    wiredSession.setLocalDeviceName(name)
   }
 
   fun selectRole(role: DeviceRole, deviceName: String) {
-    when (role) {
-      DeviceRole.CONTROLLER -> session.enterController(deviceName)
-      DeviceRole.DISPLAY -> session.enterDisplay(deviceName)
+    when (_selectedMode.value) {
+      TransportMode.WIFI_DIRECT -> {
+        wiredSession.exitRole()
+        when (role) {
+          DeviceRole.CONTROLLER -> session.enterController(deviceName)
+          DeviceRole.DISPLAY -> session.enterDisplay(deviceName)
+        }
+      }
+      TransportMode.ETHERNET,
+      TransportMode.USB_AOA -> {
+        session.exitRole()
+        wiredSession.enterSession(_selectedMode.value, role, deviceName)
+      }
     }
   }
 
   fun exitRole() {
     session.exitRole()
+    wiredSession.exitRole()
+    wiredSession.probeHomeReadiness(_selectedMode.value)
   }
+
+  // ---- Wi-Fi Direct Actions ----
 
   fun startDnsSdDiscovery() {
     viewModelScope.launch { session.startDiscovery() }
@@ -103,8 +159,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     session.clearLogs()
   }
 
+  // ---- Wired Actions (Ethernet & USB AOA) ----
+
+  fun refreshEthernetLink() {
+    wiredSession.refreshEthernetLink()
+  }
+
+  fun startEthernetNsdDiscovery() {
+    wiredSession.startEthernetNsdDiscovery()
+  }
+
+  fun connectEthernetManual(host: String, port: Int) {
+    wiredSession.setTargetIp(host)
+    viewModelScope.launch {
+      wiredSession.connect(ConnectionTarget.EthernetEndpoint(host, port))
+    }
+  }
+
+  fun connectEthernetPeer(peer: EthernetPeer) {
+    wiredSession.setTargetIp(peer.hostIp)
+    viewModelScope.launch {
+      wiredSession.connect(ConnectionTarget.EthernetEndpoint(peer.hostIp, peer.port))
+    }
+  }
+
+  fun refreshUsbProbe() {
+    wiredSession.refreshUsbProbe()
+  }
+
+  fun connectUsbHost(deviceName: String) {
+    viewModelScope.launch {
+      wiredSession.connect(ConnectionTarget.UsbHostDevice(deviceName))
+    }
+  }
+
+  fun openUsbAccessory(key: String) {
+    viewModelScope.launch {
+      wiredSession.connect(ConnectionTarget.UsbAccessoryTarget(key))
+    }
+  }
+
+  fun onUsbAccessoryAttached(accessory: UsbAccessory) {
+    wiredSession.onUsbAccessoryAttachedFromIntent(accessory)
+  }
+
+  fun retryWired() {
+    wiredSession.retryConnection()
+  }
+
+  fun disconnectWired() {
+    viewModelScope.launch { wiredSession.disconnect() }
+  }
+
+  fun sendWiredImage(imageId: ImageId) {
+    wiredSession.sendShowImage(imageId)
+  }
+
+  fun confirmWiredImageDisplayed(command: DisplayedImageCommand) {
+    wiredSession.confirmImageDisplayed(command)
+  }
+
+  fun clearWiredLogs() {
+    wiredSession.clearLogs()
+  }
+
   override fun onCleared() {
     super.onCleared()
     session.release()
+    wiredSession.dispose()
   }
 }

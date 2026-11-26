@@ -10,11 +10,14 @@ object ProtocolConstants {
   const val PROTOCOL_VERSION = 1
   const val APP_ID = "dualpad-poc"
   const val SERVICE_TYPE = "_dualpad._tcp"
+  const val WIRED_NSD_SERVICE_TYPE = "_dualpadwired._tcp"
   const val SERVICE_PORT = 8988
   const val MAX_FRAME_BYTES = 16 * 1024 // 16 KiB
   const val HEARTBEAT_INTERVAL_MS = 2_000L
   const val HEARTBEAT_TIMEOUT_MS = 6_000L
   const val ACK_TIMEOUT_MS = 3_000L
+  const val WIRED_ACK_TIMEOUT_MS = 2_000L
+  const val WIRED_CONNECT_TIMEOUT_MS = 8_000L
 }
 
 @JsonClass(generateAdapter = true)
@@ -35,6 +38,7 @@ data class WireEnvelope(
   val deviceName: String? = null,
   val sessionId: String? = null,
   val messageId: String? = null,
+  val ackFor: String? = null,
   val seq: Long? = null,
   val payload: WirePayload? = null
 )
@@ -259,7 +263,7 @@ object ProtocolCodec {
   private fun decodeAck(env: WireEnvelope): DecodeResult {
     val sessionId = env.sessionId?.takeIf { it.isNotBlank() }
       ?: return DecodeResult.Failure("MISSING_SESSION_ID", "Missing sessionId in ACK")
-    val messageId = env.messageId?.takeIf { it.isNotBlank() }
+    val messageId = (env.messageId ?: env.ackFor)?.takeIf { it.isNotBlank() }
       ?: return DecodeResult.Failure("MISSING_MESSAGE_ID", "Missing messageId in ACK")
     val seq = env.seq?.takeIf { it > 0L }
       ?: return DecodeResult.Failure("INVALID_SEQ", "Invalid seq in ACK: ${env.seq}")

@@ -1,0 +1,37 @@
+export type WiredMode = 'ethernet' | 'usb_aoa'
+export type WiredBusinessRole = 'controller' | 'display'
+
+export type WiredStartOptions = {
+  mode: WiredMode
+  role: WiredBusinessRole
+  deviceName: string
+  listenPort?: number
+}
+
+export type WiredConnectTarget = {
+  targetType: 'ethernet' | 'usb_host' | 'usb_accessory'
+  host?: string
+  port?: number
+  deviceName?: string
+  accessoryKey?: string
+}
+
+export type WiredEventPayload = {
+  eventType: string
+  state?: string
+  rawLine?: string
+  code?: string
+  message?: string
+  timestampMs?: number
+  category?: string
+}
+
+export type CheckWiredSupportFn = () => string
+export type StartWiredTransportFn = (options: WiredStartOptions) => void
+export type ConnectWiredTargetFn = (target: WiredConnectTarget) => void
+export type SendWiredMessageFn = (message: string) => boolean
+export type DisconnectWiredTransportFn = () => void
+export type GetWiredStateFn = () => string
+export type RefreshWiredProbeFn = () => void
+export type OnWiredEventFn = (callback: (payload: WiredEventPayload) => void) => void
+export type DisposeWiredTransportFn = () => void

@@ -1,0 +1,39 @@
+{
+  "id": "km-wired-transport",
+  "displayName": "KingMay Wired Transport (Ethernet + USB AOA)",
+  "version": "1.0.0",
+  "description": "uni-app UTS Android native plugin for dual-pad offline USB Ethernet TCP and USB Direct (AOA 1.0) communication",
+  "keywords": [
+    "uts",
+    "android",
+    "ethernet",
+    "usb",
+    "aoa",
+    "dualpad"
+  ],
+  "dcloudext": {
+    "category": [
+      "uts"
+    ],
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": [],
+    "platforms": {
+      "cloud": {
+        "os": [
+          "android"
+        ],
+        "android": {}
+      },
+      "client": {
+        "App": {
+          "app-vue": {
+            "android": {}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "minSdkVersion": 24,
+  "dependencies": [
+    "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2",
+    "com.squareup.moshi:moshi-kotlin:1.15.2"
+  ]
+}

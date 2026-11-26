@@ -122,6 +122,12 @@ data class DisplayedImageCommand(
   val receivedAtMs: Long
 )
 
+enum class TransportMode(val wireValue: String, val labelZh: String) {
+  WIFI_DIRECT("wifi_direct", "Wi-Fi Direct 无线直连"),
+  ETHERNET("ethernet", "有线 Ethernet (TCP)"),
+  USB_AOA("usb_aoa", "USB 数据线直连 (AOA)")
+}
+
 data class ControllerTelemetry(
   val targetImageId: ImageId? = null,
   val lastSentSeq: Long = 0L,
@@ -138,6 +144,13 @@ data class ControllerTelemetry(
   val averageRttMs: Long?
     get() = if (rttSamplesMs.isEmpty()) null else rttSamplesMs.sum() / rttSamplesMs.size
 
+  val medianRttMs: Long?
+    get() {
+      if (rttSamplesMs.isEmpty()) return null
+      val sorted = rttSamplesMs.sorted()
+      return sorted[sorted.size / 2]
+    }
+
   val p95RttMs: Long?
     get() {
       if (rttSamplesMs.isEmpty()) return null
@@ -145,6 +158,9 @@ data class ControllerTelemetry(
       val index = ((sorted.size * 0.95).toInt()).coerceIn(0, sorted.lastIndex)
       return sorted[index]
     }
+
+  val maxRttMs: Long?
+    get() = rttSamplesMs.maxOrNull()
 }
 
 sealed interface P2pEvent {

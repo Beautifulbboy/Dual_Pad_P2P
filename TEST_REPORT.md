@@ -1,54 +1,71 @@
-# 测试与验证记录（Test Report）
+# 测试与验证报告（Test Report）
 
 ## 1. 构建与编译验证（已执行）
 
-- **执行环境**：云端 Linux Android 构建环境（无实体设备 / 无 ADB）
-- **配置版本**：`compileSdk = 36`、`targetSdk = 36`、`minSdk = 24`、`applicationId = com.aistudio.dualpadp2p.kqzvrm`
-- **执行命令**：`gradle :app:testDebugUnitTest :app:assembleDebug`
-- **构建结果**：`BUILD SUCCESSFUL in 27s`
-- **产物路径**：`app/build/outputs/apk/debug/app-debug.apk`（大小：18 MB）
+- **执行环境**：云端 Linux Android Gradle 构建环境（无实体平板 / 无 ADB / 无 HBuilderX CLI）
+- **应用配置**：`compileSdk = 36`、`targetSdk = 36`、`minSdk = 24`、`applicationId = com.aistudio.dualpadp2p.kqzvrm`
+- **APK 构建命令**：`gradle :app:testDebugUnitTest --tests com.example.DemoProtocolTest --tests com.example.LineFrameReaderTest --tests com.example.ExampleUnitTest --tests com.example.WiredProtocolAndTelemetryTest :app:assembleDebug`
+- **构建结果**：`BUILD SUCCESSFUL in 3s`
+- **APK 产物**：`app/build/outputs/apk/debug/app-debug.apk`（大小：`19M`）
+- **限制说明**：
+  - `ExampleRobolectricTest` 在当前离线容器中因 Robolectric 拉取 Android SDK 36 Maven 依赖受限未纳入本次无网纯 JVM 命令；全部 **16 个纯 JVM 协议/分帧/遥测/AOA 常量单元测试** 已实际运行通过。
+  - `uni_modules/km-wired-transport/` 与 `services/transport/Transport.ts` 已按 DCloud 规范提供完整 UTS 源码与配置，但当前容器不含 HBuilderX/UTS 编译器，尚未执行 HBuilderX 自定义基座编译。
 
 ---
 
-## 2. 单元测试与 Robolectric 测试（已执行：14 / 14 通过）
+## 2. 纯 JVM 单元测试结果（已执行：16 / 16 通过）
 
-| 测试类 | 用例名称 | 结果 | 说明 |
+| 测试类 | 用例数量 | 结果 | 覆盖内容 |
 |---|---|---|---|
-| `DemoProtocolTest` | `encode and decode HELLO message` | PASS | 校验 `HELLO` JSON 编解码与字段完整性 |
-| `DemoProtocolTest` | `encode and decode SHOW_IMAGE and ACK messages` | PASS | 校验 `SHOW_IMAGE` 与 `ACK` 编解码 |
-| `DemoProtocolTest` | `encode and decode PING PONG and ERROR messages` | PASS | 校验心跳与错误消息编解码 |
-| `DemoProtocolTest` | `reject invalid JSON, wrong version, wrong app, and illegal imageId` | PASS | 校验非法 JSON、版本不匹配、App 标识错误及非法 `imageId` 拒绝 |
-| `DemoProtocolTest` | `handshake enforces complementary roles and single active client` | PASS | 校验互补角色接受、同角色 `ROLE_CONFLICT` 拒绝与第二客户端拒绝 |
-| `DemoProtocolTest` | `sequence guard enforces session matching, monotonic seq, and duplicate idempotency` | PASS | 校验会话校验、单调序号防回退、重复消息幂等确认 |
-| `DemoProtocolTest` | `telemetry computes average and p95 RTT accurately` | PASS | 校验平均与 P95 RTT 计算 |
-| `LineFrameReaderTest` | `handles partial reads and split multi-byte UTF-8 characters` | PASS | 校验半包与跨分片 UTF-8 中文解码 |
-| `LineFrameReaderTest` | `handles sticky packets with multiple JSON lines and CRLF` | PASS | 校验粘包与 `\r\n` / `\n` 边界 |
-| `LineFrameReaderTest` | `rejects oversized frame and recovers cleanly on next newline` | PASS | 校验超限帧拦截及后续消息流恢复 |
-| `ExampleRobolectricTest` | `read app name from context` | PASS | 校验 `app_name` 资源为 `Dual Pad P2P Demo` |
-| `ExampleRobolectricTest` | `verify P2P required permissions by Android SDK version` | PASS | 校验 API 33+ 与 API <= 32 权限选择逻辑 |
-| `ExampleRobolectricTest` | `verify bundled test stimulus drawables exist` | PASS | 校验内置 `img_test_a/b/c` 资源可用 |
-| `ExampleUnitTest` | `addition_isCorrect` | PASS | 基础测试框架验证 |
+| `DemoProtocolTest` | 7 | PASS | `HELLO` / `SHOW_IMAGE` / `ACK` / `PING` / `PONG` / `ERROR` 编解码、非法版本/App/imageId 拦截、角色冲突与第二客户端拒绝、`SessionSequenceGuard` 单调去重、RTT 均值与 P95 |
+| `LineFrameReaderTest` | 3 | PASS | 半包与中文 UTF-8 分片、粘包与 `\r\n` 处理、超限帧拦截恢复 |
+| `WiredProtocolAndTelemetryTest` | 5 | PASS | `ACK` `ackFor` 兼容解码、p50/p95/max RTT 统计、`AoaConstants` 身份字符串一致性、16 KiB 超长帧拦截与中文分片、10 个 `UnifiedTransportState` 与 3 个 `TransportMode` 协议值校验 |
+| `ExampleUnitTest` | 1 | PASS | 基础测试运行框架校验 |
 
 ---
 
-## 3. 双平板真机验收记录（待验证 — 尚未执行）
+## 3. 各传输路线实际完成度评估
 
-> **重要声明**：当前执行环境中没有两台实体 Android 平板，也不存在可用的 ADB / 真实 Wi-Fi Direct 射频硬件。**以下 T01–T10 真机验收项目尚未完成**，需在两台实体平板安装 `app/build/outputs/apk/debug/app-debug.apk` 后按实际表现填写，不得使用模拟器结果替代。
+| 传输路线 | 当前阶段 | 详细说明 |
+|---|---|---|
+| **Wi-Fi Direct (`WIFI_DIRECT`)** | 代码已回归保留（此前版本真机已验证，新版 APK 待复测 `T10`） | 保留原 `DemoSession` / `P2p*` 与页面，新增模式互斥切换清理逻辑 |
+| **路线一：USB Ethernet + TCP (`ETHERNET`)** | **代码与 APK 构建完成；双平板真机尚未测试** | 已实现 `TRANSPORT_ETHERNET` 监听（免 `INTERNET`/`VALIDATED`）、Socket 严格绑定网卡及路由校验、`8988` 监听、手动 IP 连接与可选 `_dualpadwired._tcp` NSD、2s ACK 重试与退避重连 |
+| **路线二：USB 数据线直连 / AOA 1.0 (`USB_AOA`)** | **探测与 AOA 1.0 通道代码及 APK 构建完成；双平板真机尚未测试** | 已实现 `UsbDirectProbe`、Host AOA `51/52/53` + 重枚举 + Bulk 读写、Accessory `openAccessory` + `ParcelFileDescriptor` 读写；真实双平板硬件兼容性需真机实测验证 |
 
-### 真机记录元数据（待现场填写）
-- **平板 A（主控端）**：品牌 / 型号：____ ｜ Android 版本：____ ｜ targetSdk：36
-- **平板 B（展示端）**：品牌 / 型号：____ ｜ Android 版本：____ ｜ targetSdk：36
-- **网络隔离确认**：[ ] 移动数据已关 ｜ [ ] 普通 Wi-Fi 已断开 ｜ [ ] 热点已关 ｜ [ ] Wi-Fi 开关开启 ｜ [ ] 定位开启（若 API <= 32）
+---
 
-| ID | 验收项目 | 状态 | 实测记录 / 耗时 / 错误码 |
+## 4. 双平板真机验收矩阵（T01–T10 — 尚未执行）
+
+> **诚实性声明**：当前环境无两台实体平板、USB 网卡、OTG/USB-C 数据线及 ADB 设备。**以下有线及新包回归用例（T01–T10）均标注为「未测试」**，须安装 `app/build/outputs/apk/debug/app-debug.apk` 至两台真机后实测填报，严禁以编译通过或界面渲染替代硬件真机结论。
+
+### 现场设备与线材信息（待填写）
+- **平板 A（主控端初始机）**：品牌/型号：____ ｜ Android 版本：____ ｜ USB 角色支持：____
+- **平板 B（展示端初始机）**：品牌/型号：____ ｜ Android 版本：____ ｜ USB 角色支持：____
+- **USB 网卡型号 & 网线/交换机拓扑**：____
+- **USB-C 数据线规格**：____
+- **无线隔离核对**：[ ] Wi-Fi（含 Wi-Fi Direct）已关 ｜ [ ] 蓝牙已关 ｜ [ ] 移动数据已关 ｜ [ ] 无互联网
+
+| 编号 | 验收场景 | 状态 | 实测记录 / 错误码 / 备注 |
 |---|---|---|---|
-| T01 | 安装及角色 | **待验证** | 两台平板安装同一 APK，分别进入主控端与展示端 |
-| T02 | 无外网发现 | **待验证** | 记录 DNS-SD 发现耗时；若使用 P2P 备用扫描请注明 DNS-SD 失败码 |
-| T03 | 本地组网 | **待验证** | 记录哪一端成为 Group Owner、GO IP 与 TCP Socket 连接耗时 |
-| T04 | 图片同步 | **待验证** | 依次切换 A/B/C，确认展示端显示与主控端 ACK |
-| T05 | 快速切换 | **待验证** | 连续切换 30 次，核对最终画面与最后一次选择一致且无回退 |
-| T06 | 响应时间 | **待验证** | 逐次切换 20 次，记录 RTT P95（建议 ≤ 500 ms） |
-| T07 | 断线恢复 | **待验证** | 关闭一端 Wi-Fi 后恢复，确认重连后自动同步最新图片状态 |
-| T08 | 连续运行 | **待验证** | 双端前台运行 15 分钟并间歇切换，观察稳定性 |
-| T09 | 权限/失败 | **待验证** | 拒绝权限/拒接邀请/关 Wi-Fi 提示与恢复重试 |
-| T10 | 角色独立 | **待验证** | 记录实际观察到的 GO 分配组合；未观察到的组合不得宣称通过 |
+| **T01** | 同一 APK 分别进入主控/展示端 | **未测试** | |
+| **T02** | 关闭无线与外网，Ethernet 直连/离线交换机完成 TCP + HELLO | **未测试** | 拓扑/本机与对端 IP：____ |
+| **T03** | 关闭无线与外网，单根 USB-C 数据线完成 AOA 探测与 HELLO | **未测试** | 若失败须填写精确停滞阶段（探测/授权/51/52/53/重枚举/Bulk/Accessory FD）：____ |
+| **T04** | 连续点击 A/B/C 各 10 次并等待 ACK | **未测试** | |
+| **T05** | 快速交替点击 100 次 | **未测试** | 验证无崩溃、无旧图覆盖新图、最终画面与最新 seq 一致 |
+| **T06** | 连接中拔线/重插（重复 5 次） | **未测试** | 验证断线禁用发送、重插恢复与最新图片自动同步，不回退 Wi-Fi |
+| **T07** | 对调主控/展示角色 | **未测试** | 验证业务角色独立于 TCP Server/Client 与 USB Host/Accessory |
+| **T08** | 异常注入（拒接 USB 授权、拔网卡、错 IP、仅充电线、无对端） | **未测试** | 验证明确提示、无死锁、无假连接/假 ACK |
+| **T09** | 连续运行 30 分钟及前后台切换 | **未测试** | |
+| **T10** | 重新切回 Wi-Fi Direct 模式 | **未测试** | 验证与旧版一致可用、无资源串扰 |
+
+---
+
+## 5. 性能基线记录表（待真机实测填写）
+
+> 本代码使用主控端本地单调时钟 `System.nanoTime()` 统计 `SHOW_IMAGE` 发送到对应 `ACK(displayed)` 回包的往返 RTT（目标观察值：`p95 <= 200 ms`，实际以真机日志与统计卡为准）。
+
+| 模式 | 成功率 (ACK / Sent) | p50 RTT (ms) | p95 RTT (ms) | max RTT (ms) | 拔线重连耗时 (s) | 结论 |
+|---|---|---|---|---|---|---|
+| 有线 Ethernet (`ETHERNET`) | ____ | ____ | ____ | ____ | ____ | 未测试 |
+| USB 直连 AOA (`USB_AOA`) | ____ | ____ | ____ | ____ | ____ | 未测试 |
+| Wi-Fi Direct (`WIFI_DIRECT`) | ____ | ____ | ____ | ____ | ____ | 新包待回归 |

@@ -3,8 +3,12 @@ package com.example.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
@@ -53,17 +59,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.p2p.model.AckStatus
 import com.example.p2p.model.ConnectionPhase
+import com.example.p2p.model.ControllerTelemetry
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogCategory
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.wired.UnifiedTransportState
 import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabAmberContainer
 import com.example.ui.theme.LabCoral
@@ -76,6 +87,9 @@ import com.example.ui.theme.LabSurface
 import com.example.ui.theme.LabSurfaceElevated
 import com.example.ui.theme.LabTextMuted
 import com.example.ui.theme.LabTextSecondary
+import com.example.ui.theme.StimulusBlue
+import com.example.ui.theme.StimulusGreen
+import com.example.ui.theme.StimulusRed
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -388,7 +402,26 @@ fun DebugLogPanel(
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.weight(1f)
         )
+        val context = LocalContext.current
         if (expanded && logs.isNotEmpty()) {
+          IconButton(
+            onClick = {
+              val text =
+                logs.joinToString("\n") {
+                  "${formatTimeMs(it.timestampMs)} [${it.category.tag}] ${it.message}"
+                }
+              val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+              cb?.setPrimaryClip(ClipData.newPlainText("DualPadLogs", text))
+              Toast.makeText(context, "已复制 ${logs.size} 条日志", Toast.LENGTH_SHORT).show()
+            },
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("copy_logs_button")
+          ) {
+            Icon(
+              imageVector = Icons.Default.ContentCopy,
+              contentDescription = "复制日志",
+              tint = LabCyan
+            )
+          }
           IconButton(
             onClick = onClearLogs,
             modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_logs_button")
@@ -454,6 +487,278 @@ fun DebugLogPanel(
         }
       }
     }
+  }
+}
+
+@Composable
+fun UnifiedStatusPill(
+  state: UnifiedTransportState,
+  modifier: Modifier = Modifier
+) {
+  val (dotColor, bgColor, textColor) =
+    when (state) {
+      UnifiedTransportState.CONNECTED -> Triple(LabEmerald, LabEmeraldContainer, LabEmerald)
+      UnifiedTransportState.DETECTING,
+      UnifiedTransportState.PERMISSION_REQUIRED,
+      UnifiedTransportState.CONNECTING,
+      UnifiedTransportState.HANDSHAKING,
+      UnifiedTransportState.RECONNECTING -> Triple(LabAmber, LabAmberContainer, LabAmber)
+      UnifiedTransportState.DISCONNECTED,
+      UnifiedTransportState.UNSUPPORTED,
+      UnifiedTransportState.ERROR -> Triple(LabCoral, LabCoralContainer, LabCoral)
+      UnifiedTransportState.IDLE -> Triple(LabTextMuted, LabSurfaceElevated, LabTextSecondary)
+    }
+
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(50))
+        .background(bgColor)
+        .border(1.dp, dotColor.copy(alpha = 0.45f), RoundedCornerShape(50))
+        .padding(horizontal = 12.dp, vertical = 6.dp)
+  ) {
+    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+    Spacer(Modifier.width(8.dp))
+    Text(
+      text = "${state.labelZh} (${state.wireValue})",
+      style = MaterialTheme.typography.labelLarge,
+      color = textColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+  }
+}
+
+@Composable
+fun SharedStimulusControlPanel(
+  isReady: Boolean,
+  telemetry: ControllerTelemetry,
+  onSendImage: (ImageId) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Surface(
+    color = LabSurface,
+    shape = RoundedCornerShape(16.dp),
+    modifier = modifier.fillMaxWidth().border(1.dp, LabOutline, RoundedCornerShape(16.dp))
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "展示端图片切换控制",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+          text = if (isReady) "通道就绪 · 可实时切换" else "未完成 HELLO 握手（按钮已锁定）",
+          style = MaterialTheme.typography.labelSmall,
+          color = if (isReady) LabEmerald else LabAmber
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        SharedStimulusButton(
+          imageId = ImageId.A,
+          label = "显示图片 A",
+          accentColor = StimulusRed,
+          enabled = isReady,
+          selected = telemetry.targetImageId == ImageId.A,
+          onClick = { onSendImage(ImageId.A) },
+          modifier = Modifier.weight(1f)
+        )
+        SharedStimulusButton(
+          imageId = ImageId.B,
+          label = "显示图片 B",
+          accentColor = StimulusGreen,
+          enabled = isReady,
+          selected = telemetry.targetImageId == ImageId.B,
+          onClick = { onSendImage(ImageId.B) },
+          modifier = Modifier.weight(1f)
+        )
+        SharedStimulusButton(
+          imageId = ImageId.C,
+          label = "显示图片 C",
+          accentColor = StimulusBlue,
+          enabled = isReady,
+          selected = telemetry.targetImageId == ImageId.C,
+          onClick = { onSendImage(ImageId.C) },
+          modifier = Modifier.weight(1f)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SharedStimulusButton(
+  imageId: ImageId,
+  label: String,
+  accentColor: Color,
+  enabled: Boolean,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val borderColor =
+    when {
+      !enabled -> LabOutline.copy(alpha = 0.5f)
+      selected -> Color.White
+      else -> accentColor.copy(alpha = 0.7f)
+    }
+  Button(
+    onClick = onClick,
+    enabled = enabled,
+    shape = RoundedCornerShape(16.dp),
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = LabSurfaceElevated,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        disabledContainerColor = LabSurfaceElevated.copy(alpha = 0.45f),
+        disabledContentColor = LabTextMuted
+      ),
+    modifier =
+      modifier
+        .minimumInteractiveComponentSize()
+        .border(if (selected) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+        .testTag("wired_show_image_${imageId.code.lowercase()}_button")
+  ) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.padding(vertical = 8.dp)
+    ) {
+      Image(
+        painter = painterResource(id = imageDrawableRes(imageId)),
+        contentDescription = "图片 ${imageId.code} 缩略图",
+        contentScale = ContentScale.Fit,
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(accentColor.copy(alpha = if (enabled) 1f else 0.35f))
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold
+      )
+    }
+  }
+}
+
+@Composable
+fun SharedTelemetrySummaryCard(
+  sessionId: String?,
+  telemetry: ControllerTelemetry,
+  modifier: Modifier = Modifier
+) {
+  val ackColor =
+    when (telemetry.ackStatus) {
+      AckStatus.DISPLAYED -> LabEmerald
+      AckStatus.PENDING, AckStatus.RETRYING -> LabAmber
+      AckStatus.FAILED -> LabCoral
+      AckStatus.NONE -> LabTextSecondary
+    }
+  Surface(
+    color = LabSurface,
+    shape = RoundedCornerShape(16.dp),
+    modifier = modifier.fillMaxWidth().border(1.dp, LabOutline, RoundedCornerShape(16.dp))
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Text(
+        text = "指令与往返确认 (ACK / RTT)",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface
+      )
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SharedMetricCell(
+          label = "当前目标",
+          value = telemetry.targetImageId?.let { "图片 ${it.code}" } ?: "-",
+          modifier = Modifier.weight(1f)
+        )
+        SharedMetricCell(
+          label = "序号 (seq)",
+          value = if (telemetry.lastSentSeq > 0) "#${telemetry.lastSentSeq}" else "-",
+          modifier = Modifier.weight(1f)
+        )
+        SharedMetricCell(
+          label = "ACK 状态",
+          value =
+            telemetry.ackStatus.labelZh +
+              (telemetry.lastAckedImageId?.let { " (${it.code}#${telemetry.lastAckedSeq})" } ?: ""),
+          valueColor = ackColor,
+          modifier = Modifier.weight(1.4f)
+        )
+      }
+      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SharedMetricCell(
+          label = "最近 RTT",
+          value = telemetry.lastRttMs?.let { "$it ms" } ?: "-",
+          valueColor = LabCyan,
+          modifier = Modifier.weight(1f)
+        )
+        SharedMetricCell(
+          label = "p50 / p95 / max",
+          value =
+            if (telemetry.rttSamplesMs.isNotEmpty()) {
+              "${telemetry.medianRttMs}/${telemetry.p95RttMs}/${telemetry.maxRttMs} ms"
+            } else {
+              "-"
+            },
+          modifier = Modifier.weight(1.5f)
+        )
+        SharedMetricCell(
+          label = "发送 / 确认",
+          value = "${telemetry.totalCommandsSent} / ${telemetry.totalAcksReceived}",
+          modifier = Modifier.weight(1f)
+        )
+      }
+      Text(
+        text = "会话 ID: ${sessionId?.take(12) ?: "-"} · 本地单调时钟统计",
+        style = MaterialTheme.typography.labelSmall,
+        color = LabTextMuted
+      )
+    }
+  }
+}
+
+@Composable
+private fun SharedMetricCell(
+  label: String,
+  value: String,
+  modifier: Modifier = Modifier,
+  valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+  Column(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(10.dp))
+        .background(LabSurfaceElevated)
+        .padding(horizontal = 10.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(2.dp)
+  ) {
+    Text(text = label, style = MaterialTheme.typography.labelSmall, color = LabTextSecondary)
+    Text(
+      text = value,
+      style = MaterialTheme.typography.labelMedium,
+      color = valueColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
   }
 }
 

@@ -1,0 +1,144 @@
+import Context from 'android.content.Context'
+import CoroutineScope from 'kotlinx.coroutines.CoroutineScope'
+import Dispatchers from 'kotlinx.coroutines.SupervisorJob'
+import launch from 'kotlinx.coroutines.launch'
+import collect from 'kotlinx.coroutines.flow.collect'
+import com.example.p2p.model.DeviceRole
+import com.example.p2p.model.TransportMode
+import com.example.p2p.transport.ConnectionTarget
+import com.example.p2p.transport.TransportEvent
+import com.example.p2p.wired.WiredSession
+import com.example.p2p.wired.aoa.UsbDirectProbe
+import {
+  WiredStartOptions,
+  WiredConnectTarget,
+  WiredEventPayload
+} from '../interface.uts'
+
+let wiredSession: WiredSession | null = null
+let pluginScope: CoroutineScope | null = null
+let eventCallback: ((payload: WiredEventPayload) => void) | null = null
+
+function ensureSession(): WiredSession {
+  if (wiredSession != null) {
+    return wiredSession!
+  }
+  const ctx: Context = UTSAndroid.getAppContext()!
+  const scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+  pluginScope = scope
+  const session = new WiredSession(ctx, scope)
+  wiredSession = session
+
+  scope.launch(Dispatchers.Main, (): void => {
+    session.events.collect((ev: TransportEvent): void => {
+      const cb = eventCallback
+      if (cb == null) return
+      if (ev instanceof TransportEvent.StateChanged) {
+        cb({
+          eventType: 'state_changed',
+          state: ev.state.wireValue,
+          message: ev.error ?? undefined
+        })
+      } else if (ev instanceof TransportEvent.LineReceived) {
+        cb({
+          eventType: 'line_received',
+          rawLine: ev.rawLine
+        })
+      } else if (ev instanceof TransportEvent.ErrorOccurred) {
+        cb({
+          eventType: 'error',
+          code: ev.code,
+          message: ev.message
+        })
+      } else if (ev instanceof TransportEvent.LogAppended) {
+        cb({
+          eventType: 'log',
+          timestampMs: ev.entry.timestampMs,
+          category: ev.entry.category.tag,
+          message: ev.entry.message
+        })
+      }
+    })
+  })
+  return session
+}
+
+export function checkWiredSupport(): string {
+  const ctx: Context = UTSAndroid.getAppContext()!
+  const session = ensureSession()
+  const usb = UsbDirectProbe.inspect(ctx)
+  const snap = session.connectionState.value.ethernetLink
+  return JSON.stringify({
+    ethernetAvailable: snap.available,
+    ethernetIpv4: snap.primaryIpv4 ?? null,
+    ethernetInterface: snap.interfaceName ?? null,
+    usbHostSupported: usb.hasUsbHostFeature,
+    usbAccessorySupported: usb.hasUsbAccessoryFeature,
+    usbDeviceCount: usb.devices.size,
+    usbAccessoryCount: usb.accessories.size
+  })
+}
+
+export function startWiredTransport(options: WiredStartOptions): void {
+  const session = ensureSession()
+  const mode = options.mode == 'usb_aoa' ? TransportMode.USB_AOA : TransportMode.ETHERNET
+  const role = options.role == 'display' ? DeviceRole.DISPLAY : DeviceRole.CONTROLLER
+  session.enterSession(mode, role, options.deviceName)
+}
+
+export function connectWiredTarget(target: WiredConnectTarget): void {
+  const session = ensureSession()
+  const scope = pluginScope!
+  scope.launch(Dispatchers.IO, (): void => {
+    if (target.targetType == 'ethernet') {
+      const host = target.host ?? ''
+      const port = (target.port ?? 8988).toInt()
+      session.connect(new ConnectionTarget.EthernetEndpoint(host, port))
+    } else if (target.targetType == 'usb_host') {
+      session.connect(new ConnectionTarget.UsbHostDevice(target.deviceName ?? ''))
+    } else {
+      session.connect(new ConnectionTarget.UsbAccessoryTarget(target.accessoryKey ?? ''))
+    }
+  })
+}
+
+export function sendWiredMessage(message: string): boolean {
+  const session = ensureSession()
+  const scope = pluginScope!
+  scope.launch(Dispatchers.IO, (): void => {
+    session.sendMessage(message)
+  })
+  return true
+}
+
+export function disconnectWiredTransport(): void {
+  const session = wiredSession
+  const scope = pluginScope
+  if (session == null || scope == null) return
+  scope.launch(Dispatchers.Main, (): void => {
+    session.disconnect()
+  })
+}
+
+export function getWiredState(): string {
+  const session = wiredSession
+  if (session == null) return 'idle'
+  return session.getState().wireValue
+}
+
+export function refreshWiredProbe(): void {
+  const session = ensureSession()
+  session.refreshEthernetLink()
+  session.refreshUsbProbe()
+}
+
+export function onWiredEvent(callback: (payload: WiredEventPayload) => void): void {
+  eventCallback = callback
+  ensureSession()
+}
+
+export function disposeWiredTransport(): void {
+  wiredSession?.dispose()
+  wiredSession = null
+  eventCallback = null
+}
