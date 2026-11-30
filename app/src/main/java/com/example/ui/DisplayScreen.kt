@@ -52,9 +52,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
 import com.example.p2p.model.DisplayVoiceState
+import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -81,6 +83,7 @@ fun DisplayScreen(
   submittedAnswer: SubmittedAnswerState?,
   displayDrawingState: DisplayDrawingState,
   displayVoiceState: DisplayVoiceState,
+  displayCancellationState: DisplayCancellationState,
   displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
@@ -100,6 +103,15 @@ fun DisplayScreen(
   onRejectedDrawingTouch: () -> Unit,
   onRetrySubmitDrawingFinish: () -> Unit,
   onVoiceMicPermissionUpdated: () -> Unit,
+  onCancellationRendered: (DisplayedCancellationCommand) -> Unit,
+  onStartCancellationStroke: (DrawingPoint, String, Float, String) -> Long?,
+  onAppendCancellationPoints: (Long, List<DrawingPoint>) -> Unit,
+  onEndCancellationStroke: (Long) -> Unit,
+  onUndoCancellation: () -> Unit,
+  onClearCancellation: () -> Unit,
+  onToggleCancellationStylusOnly: (Boolean) -> Unit,
+  onRejectedCancellationTouch: () -> Unit,
+  onRetrySubmitCancellationFinish: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -150,13 +162,28 @@ fun DisplayScreen(
     onDrawingRendered(dCmd)
   }
 
+  // Wait until Compose renders the shuffled cancellation board before starting 45s countdown & sending CANCELLATION_DISPLAYED
+  LaunchedEffect(displayCancellationState.command?.messageId) {
+    val cCmd = displayCancellationState.command ?: return@LaunchedEffect
+    withFrameNanos { }
+    onCancellationRendered(cCmd)
+  }
+
+  val isCancellationActive =
+    displayContentMode == DisplayContentMode.CANCELLATION && displayCancellationState.command != null
+
   Scaffold(
     containerColor = Color.Black,
     contentWindowInsets = WindowInsets.safeDrawing
   ) { innerPadding ->
     Column(
-      modifier = Modifier.fillMaxSize().background(LabBackground).padding(innerPadding).padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .background(LabBackground)
+          .padding(innerPadding)
+          .padding(if (isCancellationActive) 4.dp else 12.dp),
+      verticalArrangement = Arrangement.spacedBy(if (isCancellationActive) 4.dp else 10.dp)
     ) {
       // Compact Top Status Bar
       Surface(
@@ -198,6 +225,8 @@ fun DisplayScreen(
                   append("广播服务 _dualpad._tcp")
                 }
                 when {
+                  displayContentMode == DisplayContentMode.CANCELLATION && displayCancellationState.command != null ->
+                    append(" · 找图划消 ${displayCancellationState.command.question.questionId} #${displayCancellationState.command.seq}")
                   displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null ->
                     append(" · 语音播报 ${displayVoiceState.question.questionId} #${displayVoiceState.seq}")
                   displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
@@ -269,6 +298,8 @@ fun DisplayScreen(
       ) {
         val bannerText =
           when {
+            displayContentMode == DisplayContentMode.CANCELLATION && displayCancellationState.command != null ->
+              "连接已中断（保留当前找图题 ${displayCancellationState.command.question.questionId}）：${connectionState.lastError ?: "请重新等待连接"}"
             displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null ->
               "连接已中断（保留当前语音题 ${displayVoiceState.question.questionId}）：${connectionState.lastError ?: "请重新等待连接"}"
             displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
@@ -283,9 +314,10 @@ fun DisplayScreen(
         WarningBanner(text = bannerText, isError = true)
       }
 
-      // Central Viewport: Voice, Interactive Drawing, Interactive Question OR ContentScale.Fit Image
+      // Central Viewport: Cancellation, Voice, Interactive Drawing, Interactive Question OR ContentScale.Fit Image
       val isInteractiveMode =
-        (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) ||
+        (displayContentMode == DisplayContentMode.CANCELLATION && displayCancellationState.command != null) ||
+          (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) ||
           (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
           (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null)
       Box(
@@ -294,12 +326,34 @@ fun DisplayScreen(
           Modifier
             .fillMaxWidth()
             .weight(1f)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (isInteractiveMode) LabBackground else Color.Black)
-            .border(1.dp, LabOutline, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(if (isCancellationActive) 10.dp else 18.dp))
+            .background(
+              when {
+                isCancellationActive -> Color.White
+                isInteractiveMode -> LabBackground
+                else -> Color.Black
+              }
+            )
+            .then(
+              if (isCancellationActive) Modifier
+              else Modifier.border(1.dp, LabOutline, RoundedCornerShape(18.dp))
+            )
             .testTag("display_image_viewport")
       ) {
-        if (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) {
+        if (displayContentMode == DisplayContentMode.CANCELLATION && displayCancellationState.command != null) {
+          SharedDisplayCancellationViewport(
+            displayState = displayCancellationState,
+            isConnected = connectionState.phase == ConnectionPhase.READY,
+            onStartStroke = onStartCancellationStroke,
+            onAppendPoints = onAppendCancellationPoints,
+            onEndStroke = onEndCancellationStroke,
+            onUndo = onUndoCancellation,
+            onClear = onClearCancellation,
+            onToggleStylusOnly = onToggleCancellationStylusOnly,
+            onRejectedTouch = onRejectedCancellationTouch,
+            onRetrySubmitFinish = onRetrySubmitCancellationFinish
+          )
+        } else if (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) {
           SharedDisplayVoiceViewport(
             displayVoiceState = displayVoiceState,
             isConnected = connectionState.phase == ConnectionPhase.READY,

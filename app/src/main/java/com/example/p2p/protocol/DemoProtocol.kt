@@ -1,5 +1,6 @@
 package com.example.p2p.protocol
 
+import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DrawingPoint
@@ -83,7 +84,30 @@ data class WirePayload(
   val chunkIndex: Int? = null,
   val sampleRate: Int? = null,
   val audioDataBase64: String? = null,
-  val isLast: Boolean? = null
+  val isLast: Boolean? = null,
+  val columns: Int? = null,
+  val rows: Int? = null,
+  val layoutMode: String? = null,
+  val boardAspectRatio: Float? = null,
+  val targetSymbolIds: List<String>? = null,
+  val tiles: List<String>? = null,
+  val items: List<WireCancellationItem>? = null,
+  val markedTileIndices: List<Int>? = null,
+  val pointsPerCorrect: Int? = null,
+  val penaltyPerWrong: Int? = null,
+  val correctCount: Int? = null,
+  val wrongCount: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class WireCancellationItem(
+  val i: Int? = null,
+  val s: String? = null,
+  val x: Float? = null,
+  val y: Float? = null,
+  val w: Float? = null,
+  val h: Float? = null,
+  val r: Float? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -344,6 +368,86 @@ sealed interface ProtocolMessage {
     override val type: String = TYPE_VOICE_RECORDING_ACK
   }
 
+  data class ShowCancellation(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val question: CancellationQuestion
+  ) : ProtocolMessage {
+    override val type: String = TYPE_SHOW_CANCELLATION
+  }
+
+  data class CancellationDisplayed(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val status: String = STATUS_DISPLAYED
+  ) : ProtocolMessage {
+    override val type: String = TYPE_CANCELLATION_DISPLAYED
+  }
+
+  data class CancellationStrokeDelta(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val strokeId: Long,
+    val colorHex: String,
+    val strokeWidthNorm: Float,
+    val pointerType: String,
+    val isStrokeEnd: Boolean,
+    val remainingMs: Long,
+    val points: List<DrawingPoint>,
+    val markedTileIndices: List<Int>
+  ) : ProtocolMessage {
+    override val type: String = TYPE_CANCELLATION_STROKE_DELTA
+  }
+
+  data class CancellationCanvasAction(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val action: String,
+    val markedTileIndices: List<Int>
+  ) : ProtocolMessage {
+    override val type: String = TYPE_CANCELLATION_CANVAS_ACTION
+  }
+
+  data class CancellationFinish(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val durationMs: Long,
+    val strokeCount: Int,
+    val pointCount: Int,
+    val stylusPointCount: Int,
+    val markedTileIndices: List<Int>
+  ) : ProtocolMessage {
+    override val type: String = TYPE_CANCELLATION_FINISH
+  }
+
+  data class CancellationFinishAck(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val finalScore: Int? = null,
+    val correctCount: Int? = null,
+    val wrongCount: Int? = null,
+    val status: String = STATUS_SAVED
+  ) : ProtocolMessage {
+    override val type: String = TYPE_CANCELLATION_FINISH_ACK
+  }
+
   data class Ping(
     override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
     override val sessionId: String,
@@ -390,6 +494,12 @@ sealed interface ProtocolMessage {
     const val TYPE_VOICE_STOP_AND_GRADE = "VOICE_STOP_AND_GRADE"
     const val TYPE_VOICE_AUDIO_CHUNK = "VOICE_AUDIO_CHUNK"
     const val TYPE_VOICE_RECORDING_ACK = "VOICE_RECORDING_ACK"
+    const val TYPE_SHOW_CANCELLATION = "SHOW_CANCELLATION"
+    const val TYPE_CANCELLATION_DISPLAYED = "CANCELLATION_DISPLAYED"
+    const val TYPE_CANCELLATION_STROKE_DELTA = "CANCELLATION_STROKE_DELTA"
+    const val TYPE_CANCELLATION_CANVAS_ACTION = "CANCELLATION_CANVAS_ACTION"
+    const val TYPE_CANCELLATION_FINISH = "CANCELLATION_FINISH"
+    const val TYPE_CANCELLATION_FINISH_ACK = "CANCELLATION_FINISH_ACK"
     const val TYPE_PING = "PING"
     const val TYPE_PONG = "PONG"
     const val TYPE_ERROR = "ERROR"
@@ -547,6 +657,7 @@ object ProtocolCodec {
         else ->
           DrawingProtocolCodec.toEnvelope(message)
             ?: VoiceProtocolCodec.toEnvelope(message)
+            ?: CancellationProtocolCodec.toEnvelope(message)
             ?: error("Unsupported protocol message: ${message::class.simpleName}")
       }
     return adapter.toJson(envelope)
@@ -591,6 +702,7 @@ object ProtocolCodec {
       else ->
         DrawingProtocolCodec.decode(type, env)
           ?: VoiceProtocolCodec.decode(type, env)
+          ?: CancellationProtocolCodec.decode(type, env)
           ?: DecodeResult.Failure("UNKNOWN_TYPE", "Unknown message type: $type")
     }
   }

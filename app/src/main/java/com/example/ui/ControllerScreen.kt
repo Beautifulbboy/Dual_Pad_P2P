@@ -59,8 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.p2p.model.AckStatus
+import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.ControllerCancellationTelemetry
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -96,6 +98,7 @@ fun ControllerScreen(
   questionTelemetry: ControllerQuestionTelemetry,
   drawingTelemetry: ControllerDrawingTelemetry,
   voiceTelemetry: ControllerVoiceTelemetry,
+  cancellationTelemetry: ControllerCancellationTelemetry,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onStartDnsSdDiscovery: () -> Unit,
@@ -116,6 +119,12 @@ fun ControllerScreen(
   onGradeVoice: (Boolean) -> Unit,
   onTogglePlayVoiceRecording: (String) -> Unit,
   onClearVoiceRecords: () -> Unit,
+  onStartCancellation: (CancellationQuestion) -> Unit,
+  onToggleCancellationTileAdjustment: (Int) -> Unit,
+  onResetCancellationManualAdjustments: () -> Unit,
+  onAdjustCancellationFinalScore: (Int) -> Unit,
+  onConfirmCancellationFinalGrade: () -> Unit,
+  onClearCancellationRecords: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -216,6 +225,18 @@ fun ControllerScreen(
                   )
                 }
                 2 -> {
+                  SharedCancellationControlPanel(
+                    isReady = connectionState.phase == ConnectionPhase.READY,
+                    telemetry = cancellationTelemetry,
+                    onStartCancellation = onStartCancellation,
+                    onToggleTileAdjustment = onToggleCancellationTileAdjustment,
+                    onResetManualAdjustments = onResetCancellationManualAdjustments,
+                    onAdjustFinalScore = onAdjustCancellationFinalScore,
+                    onConfirmFinalGrade = onConfirmCancellationFinalGrade,
+                    onClearRecords = onClearCancellationRecords
+                  )
+                }
+                3 -> {
                   SharedVoiceControlPanel(
                     isReady = connectionState.phase == ConnectionPhase.READY,
                     voiceTelemetry = voiceTelemetry,
@@ -264,6 +285,18 @@ fun ControllerScreen(
                 )
               }
               2 -> {
+                SharedCancellationControlPanel(
+                  isReady = connectionState.phase == ConnectionPhase.READY,
+                  telemetry = cancellationTelemetry,
+                  onStartCancellation = onStartCancellation,
+                  onToggleTileAdjustment = onToggleCancellationTileAdjustment,
+                  onResetManualAdjustments = onResetCancellationManualAdjustments,
+                  onAdjustFinalScore = onAdjustCancellationFinalScore,
+                  onConfirmFinalGrade = onConfirmCancellationFinalGrade,
+                  onClearRecords = onClearCancellationRecords
+                )
+              }
+              3 -> {
                 SharedVoiceControlPanel(
                   isReady = connectionState.phase == ConnectionPhase.READY,
                   voiceTelemetry = voiceTelemetry,

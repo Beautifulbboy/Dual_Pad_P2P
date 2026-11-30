@@ -72,6 +72,12 @@ sealed interface VoiceSequenceCheckResult {
   data class Reject(val code: String, val reason: String) : VoiceSequenceCheckResult
 }
 
+sealed interface CancellationSequenceCheckResult {
+  data class AcceptNew(val seq: Long, val questionId: String) : CancellationSequenceCheckResult
+  data class DuplicateAck(val seq: Long, val questionId: String) : CancellationSequenceCheckResult
+  data class Reject(val code: String, val reason: String) : CancellationSequenceCheckResult
+}
+
 /**
  * Enforces per-session monotonic sequence numbers on the Display side across
  * SHOW_IMAGE, SHOW_QUESTION, SHOW_DRAWING, and SHOW_VOICE_PROMPT commands so stale messages never revert state.
@@ -89,6 +95,8 @@ class SessionSequenceGuard {
     private set
   var lastAppliedVoiceId: String? = null
     private set
+  var lastAppliedCancellationId: String? = null
+    private set
 
   fun bindSession(sessionId: String) {
     if (activeSessionId != sessionId) {
@@ -98,6 +106,7 @@ class SessionSequenceGuard {
       lastAppliedQuestionId = null
       lastAppliedDrawingId = null
       lastAppliedVoiceId = null
+      lastAppliedCancellationId = null
     }
   }
 
@@ -108,6 +117,7 @@ class SessionSequenceGuard {
     lastAppliedQuestionId = null
     lastAppliedDrawingId = null
     lastAppliedVoiceId = null
+    lastAppliedCancellationId = null
   }
 
   fun evaluate(command: ProtocolMessage.ShowImage): SequenceCheckResult {
@@ -126,6 +136,7 @@ class SessionSequenceGuard {
         lastAppliedQuestionId = null
         lastAppliedDrawingId = null
         lastAppliedVoiceId = null
+        lastAppliedCancellationId = null
         SequenceCheckResult.AcceptNew(command.seq, command.imageId)
       }
       command.seq == lastAppliedSeq && command.imageId == lastAppliedImageId -> {
@@ -156,6 +167,7 @@ class SessionSequenceGuard {
         lastAppliedImageId = null
         lastAppliedDrawingId = null
         lastAppliedVoiceId = null
+        lastAppliedCancellationId = null
         QuestionSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
       }
       command.seq == lastAppliedSeq && command.question.questionId == lastAppliedQuestionId -> {
@@ -186,6 +198,7 @@ class SessionSequenceGuard {
         lastAppliedImageId = null
         lastAppliedQuestionId = null
         lastAppliedVoiceId = null
+        lastAppliedCancellationId = null
         DrawingSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
       }
       command.seq == lastAppliedSeq && command.question.questionId == lastAppliedDrawingId -> {
@@ -216,6 +229,7 @@ class SessionSequenceGuard {
         lastAppliedImageId = null
         lastAppliedQuestionId = null
         lastAppliedDrawingId = null
+        lastAppliedCancellationId = null
         VoiceSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
       }
       command.seq == lastAppliedSeq && command.question.questionId == lastAppliedVoiceId -> {
@@ -225,6 +239,37 @@ class SessionSequenceGuard {
         VoiceSequenceCheckResult.Reject(
           "STALE_SEQUENCE",
           "Ignored stale/conflicting voice seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
+        )
+      }
+    }
+  }
+
+  fun evaluateCancellation(command: ProtocolMessage.ShowCancellation): CancellationSequenceCheckResult {
+    val currentSession = activeSessionId
+      ?: return CancellationSequenceCheckResult.Reject("NO_ACTIVE_SESSION", "Handshake not completed")
+    if (command.sessionId != currentSession) {
+      return CancellationSequenceCheckResult.Reject(
+        "SESSION_MISMATCH",
+        "Expected session $currentSession but got ${command.sessionId}"
+      )
+    }
+    return when {
+      command.seq > lastAppliedSeq -> {
+        lastAppliedSeq = command.seq
+        lastAppliedCancellationId = command.question.questionId
+        lastAppliedImageId = null
+        lastAppliedQuestionId = null
+        lastAppliedDrawingId = null
+        lastAppliedVoiceId = null
+        CancellationSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
+      }
+      command.seq == lastAppliedSeq && command.question.questionId == lastAppliedCancellationId -> {
+        CancellationSequenceCheckResult.DuplicateAck(command.seq, command.question.questionId)
+      }
+      else -> {
+        CancellationSequenceCheckResult.Reject(
+          "STALE_SEQUENCE",
+          "Ignored stale/conflicting cancellation seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
         )
       }
     }

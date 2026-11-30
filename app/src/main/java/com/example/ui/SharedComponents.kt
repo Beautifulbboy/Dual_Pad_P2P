@@ -12,8 +12,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,8 +27,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -790,46 +794,57 @@ fun ControllerInteractionTabs(
     shape = RoundedCornerShape(14.dp),
     modifier = modifier.fillMaxWidth().border(1.dp, LabOutline, RoundedCornerShape(14.dp))
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(6.dp),
-      horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-      val tabs =
-        listOf(
-          "题目作答" to "tab_question_mode",
-          "画图 15s" to "tab_drawing_mode",
-          "语音播报" to "tab_voice_mode",
-          "图片 A/B/C" to "tab_image_mode"
-        )
-      tabs.forEachIndexed { idx, (label, tag) ->
-        val selected = selectedTab == idx
-        Button(
-          onClick = { onSelectTab(idx) },
-          shape = RoundedCornerShape(10.dp),
-          contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = if (selected) LabCyan.copy(alpha = 0.22f) else LabSurfaceElevated,
-              contentColor = if (selected) LabCyan else LabTextSecondary
-            ),
-          modifier =
-            Modifier
-              .weight(1f)
-              .minimumInteractiveComponentSize()
-              .border(
-                1.dp,
-                if (selected) LabCyan.copy(alpha = 0.6f) else Color.Transparent,
-                RoundedCornerShape(10.dp)
-              )
-              .testTag(tag)
-        ) {
-          Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
+    val tabs =
+      listOf(
+        "题目作答" to "tab_question_mode",
+        "画图 15s" to "tab_drawing_mode",
+        "找图 45s" to "tab_cancellation_mode",
+        "语音播报" to "tab_voice_mode",
+        "图片 A/B/C" to "tab_image_mode"
+      )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(6.dp)) {
+      val useEqualWeight = maxWidth >= 480.dp
+      val rowMod =
+        if (useEqualWeight) {
+          Modifier.fillMaxWidth()
+        } else {
+          Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        }
+      Row(
+        modifier = rowMod,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        tabs.forEachIndexed { idx, (label, tag) ->
+          val selected = selectedTab == idx
+          val btnMod =
+            if (useEqualWeight) Modifier.weight(1f) else Modifier.widthIn(min = 92.dp)
+          Button(
+            onClick = { onSelectTab(idx) },
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = if (selected) LabCyan.copy(alpha = 0.22f) else LabSurfaceElevated,
+                contentColor = if (selected) LabCyan else LabTextSecondary
+              ),
+            modifier =
+              btnMod
+                .minimumInteractiveComponentSize()
+                .border(
+                  1.dp,
+                  if (selected) LabCyan.copy(alpha = 0.6f) else Color.Transparent,
+                  RoundedCornerShape(10.dp)
+                )
+                .testTag(tag)
+          ) {
+            Text(
+              text = label,
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
         }
       }
     }

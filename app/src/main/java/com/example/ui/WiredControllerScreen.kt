@@ -56,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.p2p.model.CancellationQuestion
+import com.example.p2p.model.ControllerCancellationTelemetry
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -92,6 +94,7 @@ fun WiredControllerScreen(
   questionTelemetry: ControllerQuestionTelemetry,
   drawingTelemetry: ControllerDrawingTelemetry,
   voiceTelemetry: ControllerVoiceTelemetry,
+  cancellationTelemetry: ControllerCancellationTelemetry,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onRefreshEthernetLink: () -> Unit,
@@ -113,6 +116,12 @@ fun WiredControllerScreen(
   onGradeVoice: (Boolean) -> Unit,
   onTogglePlayVoiceRecording: (String) -> Unit,
   onClearVoiceRecords: () -> Unit,
+  onStartCancellation: (CancellationQuestion) -> Unit,
+  onToggleCancellationTileAdjustment: (Int) -> Unit,
+  onResetCancellationManualAdjustments: () -> Unit,
+  onAdjustCancellationFinalScore: (Int) -> Unit,
+  onConfirmCancellationFinalGrade: () -> Unit,
+  onClearCancellationRecords: () -> Unit,
   onClearLogs: () -> Unit
 ) {
   BackHandler { onBack() }
@@ -216,6 +225,18 @@ fun WiredControllerScreen(
                   )
                 }
                 2 -> {
+                  SharedCancellationControlPanel(
+                    isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                    telemetry = cancellationTelemetry,
+                    onStartCancellation = onStartCancellation,
+                    onToggleTileAdjustment = onToggleCancellationTileAdjustment,
+                    onResetManualAdjustments = onResetCancellationManualAdjustments,
+                    onAdjustFinalScore = onAdjustCancellationFinalScore,
+                    onConfirmFinalGrade = onConfirmCancellationFinalGrade,
+                    onClearRecords = onClearCancellationRecords
+                  )
+                }
+                3 -> {
                   SharedVoiceControlPanel(
                     isReady = wiredState.state == UnifiedTransportState.CONNECTED,
                     voiceTelemetry = voiceTelemetry,
@@ -267,6 +288,18 @@ fun WiredControllerScreen(
                 )
               }
               2 -> {
+                SharedCancellationControlPanel(
+                  isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                  telemetry = cancellationTelemetry,
+                  onStartCancellation = onStartCancellation,
+                  onToggleTileAdjustment = onToggleCancellationTileAdjustment,
+                  onResetManualAdjustments = onResetCancellationManualAdjustments,
+                  onAdjustFinalScore = onAdjustCancellationFinalScore,
+                  onConfirmFinalGrade = onConfirmCancellationFinalGrade,
+                  onClearRecords = onClearCancellationRecords
+                )
+              }
+              3 -> {
                 SharedVoiceControlPanel(
                   isReady = wiredState.state == UnifiedTransportState.CONNECTED,
                   voiceTelemetry = voiceTelemetry,

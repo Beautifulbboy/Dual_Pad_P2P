@@ -98,7 +98,8 @@ enum class DisplayContentMode {
   IMAGE,
   QUESTION,
   DRAWING,
-  VOICE
+  VOICE,
+  CANCELLATION
 }
 
 object DemoQuestionBank {

@@ -52,6 +52,8 @@ class MainActivity : ComponentActivity() {
         val displayDrawingState by viewModel.displayDrawingState.collectAsStateWithLifecycle()
         val voiceTelemetry by viewModel.voiceTelemetry.collectAsStateWithLifecycle()
         val displayVoiceState by viewModel.displayVoiceState.collectAsStateWithLifecycle()
+        val cancellationTelemetry by viewModel.cancellationTelemetry.collectAsStateWithLifecycle()
+        val displayCancellationState by viewModel.displayCancellationState.collectAsStateWithLifecycle()
         val displayContentMode by viewModel.displayContentMode.collectAsStateWithLifecycle()
         val logs by viewModel.logs.collectAsStateWithLifecycle()
 
@@ -66,6 +68,8 @@ class MainActivity : ComponentActivity() {
         val wiredDisplayDrawingState by viewModel.wiredDisplayDrawingState.collectAsStateWithLifecycle()
         val wiredVoiceTelemetry by viewModel.wiredVoiceTelemetry.collectAsStateWithLifecycle()
         val wiredDisplayVoiceState by viewModel.wiredDisplayVoiceState.collectAsStateWithLifecycle()
+        val wiredCancellationTelemetry by viewModel.wiredCancellationTelemetry.collectAsStateWithLifecycle()
+        val wiredDisplayCancellationState by viewModel.wiredDisplayCancellationState.collectAsStateWithLifecycle()
         val wiredDisplayContentMode by viewModel.wiredDisplayContentMode.collectAsStateWithLifecycle()
         val wiredLogs by viewModel.wiredLogs.collectAsStateWithLifecycle()
 
@@ -133,6 +137,7 @@ class MainActivity : ComponentActivity() {
                   questionTelemetry = questionTelemetry,
                   drawingTelemetry = drawingTelemetry,
                   voiceTelemetry = voiceTelemetry,
+                  cancellationTelemetry = cancellationTelemetry,
                   logs = logs,
                   onBack = viewModel::exitRole,
                   onStartDnsSdDiscovery = viewModel::startDnsSdDiscovery,
@@ -153,6 +158,12 @@ class MainActivity : ComponentActivity() {
                   onGradeVoice = viewModel::gradeAndStopVoiceRecording,
                   onTogglePlayVoiceRecording = viewModel::togglePlayVoiceRecording,
                   onClearVoiceRecords = viewModel::clearVoiceRecords,
+                  onStartCancellation = viewModel::sendShowCancellation,
+                  onToggleCancellationTileAdjustment = viewModel::toggleCancellationTileAdjustment,
+                  onResetCancellationManualAdjustments = viewModel::resetCancellationManualAdjustments,
+                  onAdjustCancellationFinalScore = viewModel::adjustCancellationFinalScore,
+                  onConfirmCancellationFinalGrade = viewModel::confirmCancellationFinalGrade,
+                  onClearCancellationRecords = viewModel::clearCancellationRecords,
                   onClearLogs = viewModel::clearLogs,
                   onRequestPermissions = requestP2pPermissions,
                   onOpenWifiSettings = openWifiSettings,
@@ -169,6 +180,7 @@ class MainActivity : ComponentActivity() {
                   submittedAnswer = submittedAnswer,
                   displayDrawingState = displayDrawingState,
                   displayVoiceState = displayVoiceState,
+                  displayCancellationState = displayCancellationState,
                   displayContentMode = displayContentMode,
                   logs = logs,
                   onExit = viewModel::exitRole,
@@ -188,6 +200,15 @@ class MainActivity : ComponentActivity() {
                   onRejectedDrawingTouch = viewModel::recordRejectedDrawingTouch,
                   onRetrySubmitDrawingFinish = viewModel::retrySubmitDrawingFinish,
                   onVoiceMicPermissionUpdated = viewModel::onVoiceMicPermissionUpdated,
+                  onCancellationRendered = viewModel::confirmCancellationDisplayed,
+                  onStartCancellationStroke = viewModel::startCancellationStroke,
+                  onAppendCancellationPoints = viewModel::appendCancellationPoints,
+                  onEndCancellationStroke = viewModel::endCancellationStroke,
+                  onUndoCancellation = viewModel::undoCancellationStroke,
+                  onClearCancellation = viewModel::clearCancellationCanvas,
+                  onToggleCancellationStylusOnly = viewModel::setCancellationStylusOnly,
+                  onRejectedCancellationTouch = viewModel::recordRejectedCancellationTouch,
+                  onRetrySubmitCancellationFinish = viewModel::retrySubmitCancellationFinish,
                   onClearLogs = viewModel::clearLogs,
                   onRequestPermissions = requestP2pPermissions,
                   onOpenWifiSettings = openWifiSettings,
@@ -231,6 +252,7 @@ class MainActivity : ComponentActivity() {
                   questionTelemetry = wiredQuestionTelemetry,
                   drawingTelemetry = wiredDrawingTelemetry,
                   voiceTelemetry = wiredVoiceTelemetry,
+                  cancellationTelemetry = wiredCancellationTelemetry,
                   logs = wiredLogs,
                   onBack = viewModel::exitRole,
                   onRefreshEthernetLink = viewModel::refreshEthernetLink,
@@ -252,6 +274,12 @@ class MainActivity : ComponentActivity() {
                   onGradeVoice = viewModel::gradeAndStopWiredVoiceRecording,
                   onTogglePlayVoiceRecording = viewModel::togglePlayWiredVoiceRecording,
                   onClearVoiceRecords = viewModel::clearWiredVoiceRecords,
+                  onStartCancellation = viewModel::sendWiredCancellation,
+                  onToggleCancellationTileAdjustment = viewModel::toggleWiredCancellationTileAdjustment,
+                  onResetCancellationManualAdjustments = viewModel::resetWiredCancellationManualAdjustments,
+                  onAdjustCancellationFinalScore = viewModel::adjustWiredCancellationFinalScore,
+                  onConfirmCancellationFinalGrade = viewModel::confirmWiredCancellationFinalGrade,
+                  onClearCancellationRecords = viewModel::clearWiredCancellationRecords,
                   onClearLogs = viewModel::clearWiredLogs
                 )
               }
@@ -263,6 +291,7 @@ class MainActivity : ComponentActivity() {
                   submittedAnswer = wiredSubmittedAnswer,
                   displayDrawingState = wiredDisplayDrawingState,
                   displayVoiceState = wiredDisplayVoiceState,
+                  displayCancellationState = wiredDisplayCancellationState,
                   displayContentMode = wiredDisplayContentMode,
                   logs = wiredLogs,
                   onExit = viewModel::exitRole,
@@ -286,6 +315,15 @@ class MainActivity : ComponentActivity() {
                   onRejectedDrawingTouch = viewModel::recordRejectedWiredDrawingTouch,
                   onRetrySubmitDrawingFinish = viewModel::retrySubmitWiredDrawingFinish,
                   onVoiceMicPermissionUpdated = viewModel::onWiredVoiceMicPermissionUpdated,
+                  onCancellationRendered = viewModel::confirmWiredCancellationDisplayed,
+                  onStartCancellationStroke = viewModel::startWiredCancellationStroke,
+                  onAppendCancellationPoints = viewModel::appendWiredCancellationPoints,
+                  onEndCancellationStroke = viewModel::endWiredCancellationStroke,
+                  onUndoCancellation = viewModel::undoWiredCancellationStroke,
+                  onClearCancellation = viewModel::clearWiredCancellationCanvas,
+                  onToggleCancellationStylusOnly = viewModel::setWiredCancellationStylusOnly,
+                  onRejectedCancellationTouch = viewModel::recordRejectedWiredCancellationTouch,
+                  onRetrySubmitCancellationFinish = viewModel::retrySubmitWiredCancellationFinish,
                   onClearLogs = viewModel::clearWiredLogs
                 )
               }

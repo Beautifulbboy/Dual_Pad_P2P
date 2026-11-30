@@ -3,8 +3,10 @@ package com.example.p2p
 import android.content.Context
 import android.os.Build
 import com.example.p2p.model.AckStatus
+import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.ControllerCancellationTelemetry
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -12,9 +14,11 @@ import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DiscoveredDevice
+import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
 import com.example.p2p.model.DisplayVoiceState
+import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -109,6 +113,7 @@ class DemoSession(
   private val questionHelper = QuestionSessionHelper(scope)
   private val drawingHelper = DrawingSessionHelper(scope, appContext)
   private val voiceHelper = VoiceSessionHelper(scope, appContext)
+  private val cancellationHelper = CancellationSessionHelper(scope)
   private val _displayContentMode = MutableStateFlow(DisplayContentMode.NONE)
 
   val questionTelemetry: StateFlow<ControllerQuestionTelemetry> = questionHelper.questionTelemetry
@@ -118,6 +123,8 @@ class DemoSession(
   val displayDrawingState: StateFlow<DisplayDrawingState> = drawingHelper.displayState
   val voiceTelemetry: StateFlow<ControllerVoiceTelemetry> = voiceHelper.voiceTelemetry
   val displayVoiceState: StateFlow<DisplayVoiceState> = voiceHelper.displayVoiceState
+  val cancellationTelemetry: StateFlow<ControllerCancellationTelemetry> = cancellationHelper.telemetry
+  val displayCancellationState: StateFlow<DisplayCancellationState> = cancellationHelper.displayState
   val displayContentMode: StateFlow<DisplayContentMode> = _displayContentMode.asStateFlow()
 
   @Volatile private var lastPushedContentMode: DisplayContentMode = DisplayContentMode.NONE
@@ -167,6 +174,7 @@ class DemoSession(
     connectionManager.unregister()
     transport.stop()
     voiceHelper.dispose()
+    cancellationHelper.cancelTimers()
     initialized = false
   }
 
@@ -208,6 +216,7 @@ class DemoSession(
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
     voiceHelper.resetAll(preserveDisplayContent = false)
+    cancellationHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.IDLE,
@@ -242,6 +251,7 @@ class DemoSession(
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
     voiceHelper.resetAll(preserveDisplayContent = false)
+    cancellationHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.WAITING,
@@ -266,6 +276,7 @@ class DemoSession(
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
     voiceHelper.resetAll(preserveDisplayContent = false)
+    cancellationHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.IDLE,
@@ -528,6 +539,7 @@ class DemoSession(
     questionHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
     drawingHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
     voiceHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
+    cancellationHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
     val nextPhase =
       if (_connectionState.value.role != null) ConnectionPhase.DISCONNECTED else ConnectionPhase.IDLE
     updateConnectionState {
@@ -857,6 +869,105 @@ class DemoSession(
       sendLine = transport::sendRawLine,
       onLog = ::appendLog
     )
+  }
+
+  fun sendShowCancellation(question: CancellationQuestion) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.phase != ConnectionPhase.READY) {
+      appendLog(LogCategory.ERR, "Ignored sendShowCancellation(${question.questionId}): not in READY controller state")
+      return
+    }
+    lastPushedContentMode = DisplayContentMode.CANCELLATION
+    cancellationHelper.sendShowCancellation(
+      question = question,
+      nextSeq = { ++currentSeqCounter },
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun confirmCancellationDisplayed(command: DisplayedCancellationCommand) {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    cancellationHelper.confirmDisplayed(
+      command = command,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun startCancellationStroke(
+    point: DrawingPoint,
+    colorHex: String,
+    strokeWidthNorm: Float,
+    pointerType: String
+  ): Long? = cancellationHelper.startStroke(point, colorHex, strokeWidthNorm, pointerType)
+
+  fun appendCancellationPoints(strokeId: Long, points: List<DrawingPoint>) {
+    cancellationHelper.appendPoints(strokeId, points)
+  }
+
+  fun endCancellationStroke(strokeId: Long) {
+    cancellationHelper.endStroke(strokeId)
+  }
+
+  fun undoCancellationStroke() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    cancellationHelper.undoLastStroke(sendLine = transport::sendRawLine)
+  }
+
+  fun clearCancellationCanvas() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    cancellationHelper.clearCanvas(sendLine = transport::sendRawLine)
+  }
+
+  fun setCancellationStylusOnly(stylusOnly: Boolean) {
+    cancellationHelper.setStylusOnly(stylusOnly)
+  }
+
+  fun recordRejectedCancellationTouch() {
+    cancellationHelper.recordRejectedTouch()
+  }
+
+  fun retrySubmitCancellationFinish() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    cancellationHelper.retrySubmitFinish(
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun toggleCancellationTileAdjustment(tileIndex: Int) {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    cancellationHelper.toggleTileAdjustment(tileIndex)
+  }
+
+  fun resetCancellationManualAdjustments() {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    cancellationHelper.resetManualAdjustments()
+  }
+
+  fun adjustCancellationFinalScore(delta: Int) {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    cancellationHelper.adjustFinalScore(delta)
+  }
+
+  fun confirmCancellationFinalGrade() {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    cancellationHelper.confirmFinalGrade(
+      sessionId = activeControllerSessionId,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun clearCancellationRecords() {
+    cancellationHelper.clearRecords()
   }
 
   // ---- P2pConnectionCallbacks ----
@@ -1193,6 +1304,45 @@ class DemoSession(
         if (_connectionState.value.role != DeviceRole.DISPLAY) return
         voiceHelper.handleVoiceRecordingAck(msg, ::appendLog)
       }
+      is ProtocolMessage.ShowCancellation -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts SHOW_CANCELLATION")
+          return
+        }
+        cancellationHelper.handleShowCancellation(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = transport::sendRawLine,
+          onAccepted = { _displayContentMode.value = DisplayContentMode.CANCELLATION },
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.CancellationDisplayed -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        cancellationHelper.handleCancellationDisplayed(msg, activeControllerSessionId, ::appendLog)
+      }
+      is ProtocolMessage.CancellationStrokeDelta -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        cancellationHelper.handleStrokeDelta(msg, activeControllerSessionId)
+      }
+      is ProtocolMessage.CancellationCanvasAction -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        cancellationHelper.handleCanvasAction(msg, activeControllerSessionId, ::appendLog)
+      }
+      is ProtocolMessage.CancellationFinish -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        cancellationHelper.handleFinish(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.CancellationFinishAck -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) return
+        cancellationHelper.handleFinishAck(msg, ::appendLog)
+      }
       is ProtocolMessage.Ping -> handlePing(msg)
       is ProtocolMessage.Pong -> {
         // Keep-alive activity already updated in SocketTransport
@@ -1285,6 +1435,13 @@ class DemoSession(
                 sendShowVoicePrompt(pendingVoice)
               }
             }
+            DisplayContentMode.CANCELLATION -> {
+              val pendingCancel = cancellationHelper.cancellationToResyncOnReconnect()
+              if (pendingCancel != null) {
+                appendLog(LogCategory.SESSION, "Syncing cancellation=${pendingCancel.questionId} after reconnect")
+                sendShowCancellation(pendingCancel)
+              }
+            }
             DisplayContentMode.NONE -> Unit
           }
         } else if (localRole == DeviceRole.DISPLAY) {
@@ -1294,6 +1451,11 @@ class DemoSession(
             onLog = ::appendLog
           )
           drawingHelper.retrySubmitFinishIfPending(
+            isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+            sendLine = transport::sendRawLine,
+            onLog = ::appendLog
+          )
+          cancellationHelper.retrySubmitFinish(
             isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
             sendLine = transport::sendRawLine,
             onLog = ::appendLog

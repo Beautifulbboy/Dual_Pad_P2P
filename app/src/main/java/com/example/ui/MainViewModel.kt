@@ -5,7 +5,9 @@ import android.hardware.usb.UsbAccessory
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.p2p.DemoSession
+import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.ControllerCancellationTelemetry
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -13,9 +15,11 @@ import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DiscoveredDevice
+import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
 import com.example.p2p.model.DisplayVoiceState
+import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -57,6 +61,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val displayDrawingState: StateFlow<DisplayDrawingState> = session.displayDrawingState
   val voiceTelemetry: StateFlow<ControllerVoiceTelemetry> = session.voiceTelemetry
   val displayVoiceState: StateFlow<DisplayVoiceState> = session.displayVoiceState
+  val cancellationTelemetry: StateFlow<ControllerCancellationTelemetry> = session.cancellationTelemetry
+  val displayCancellationState: StateFlow<DisplayCancellationState> = session.displayCancellationState
   val displayContentMode: StateFlow<DisplayContentMode> = session.displayContentMode
   val logs: StateFlow<List<LogEntry>> = session.logs
 
@@ -72,6 +78,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val wiredDisplayDrawingState: StateFlow<DisplayDrawingState> = wiredSession.displayDrawingState
   val wiredVoiceTelemetry: StateFlow<ControllerVoiceTelemetry> = wiredSession.voiceTelemetry
   val wiredDisplayVoiceState: StateFlow<DisplayVoiceState> = wiredSession.displayVoiceState
+  val wiredCancellationTelemetry: StateFlow<ControllerCancellationTelemetry> = wiredSession.cancellationTelemetry
+  val wiredDisplayCancellationState: StateFlow<DisplayCancellationState> = wiredSession.displayCancellationState
   val wiredDisplayContentMode: StateFlow<DisplayContentMode> = wiredSession.displayContentMode
   val wiredLogs: StateFlow<List<LogEntry>> = wiredSession.logs
 
@@ -283,6 +291,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     session.retryVoiceRecordingAfterPermission()
   }
 
+  fun sendShowCancellation(question: CancellationQuestion) {
+    session.sendShowCancellation(question)
+  }
+
+  fun confirmCancellationDisplayed(command: DisplayedCancellationCommand) {
+    session.confirmCancellationDisplayed(command)
+  }
+
+  fun startCancellationStroke(
+    point: DrawingPoint,
+    colorHex: String,
+    strokeWidthNorm: Float,
+    pointerType: String
+  ): Long? = session.startCancellationStroke(point, colorHex, strokeWidthNorm, pointerType)
+
+  fun appendCancellationPoints(strokeId: Long, points: List<DrawingPoint>) {
+    session.appendCancellationPoints(strokeId, points)
+  }
+
+  fun endCancellationStroke(strokeId: Long) {
+    session.endCancellationStroke(strokeId)
+  }
+
+  fun undoCancellationStroke() {
+    session.undoCancellationStroke()
+  }
+
+  fun clearCancellationCanvas() {
+    session.clearCancellationCanvas()
+  }
+
+  fun setCancellationStylusOnly(stylusOnly: Boolean) {
+    session.setCancellationStylusOnly(stylusOnly)
+  }
+
+  fun recordRejectedCancellationTouch() {
+    session.recordRejectedCancellationTouch()
+  }
+
+  fun retrySubmitCancellationFinish() {
+    session.retrySubmitCancellationFinish()
+  }
+
+  fun toggleCancellationTileAdjustment(tileIndex: Int) {
+    session.toggleCancellationTileAdjustment(tileIndex)
+  }
+
+  fun resetCancellationManualAdjustments() {
+    session.resetCancellationManualAdjustments()
+  }
+
+  fun adjustCancellationFinalScore(delta: Int) {
+    session.adjustCancellationFinalScore(delta)
+  }
+
+  fun confirmCancellationFinalGrade() {
+    session.confirmCancellationFinalGrade()
+  }
+
+  fun clearCancellationRecords() {
+    session.clearCancellationRecords()
+  }
+
   fun clearLogs() {
     session.clearLogs()
   }
@@ -441,6 +512,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun onWiredVoiceMicPermissionUpdated() {
     wiredSession.refreshVoiceMicPermission()
     wiredSession.retryVoiceRecordingAfterPermission()
+  }
+
+  fun sendWiredCancellation(question: CancellationQuestion) {
+    wiredSession.sendShowCancellation(question)
+  }
+
+  fun confirmWiredCancellationDisplayed(command: DisplayedCancellationCommand) {
+    wiredSession.confirmCancellationDisplayed(command)
+  }
+
+  fun startWiredCancellationStroke(
+    point: DrawingPoint,
+    colorHex: String,
+    strokeWidthNorm: Float,
+    pointerType: String
+  ): Long? = wiredSession.startCancellationStroke(point, colorHex, strokeWidthNorm, pointerType)
+
+  fun appendWiredCancellationPoints(strokeId: Long, points: List<DrawingPoint>) {
+    wiredSession.appendCancellationPoints(strokeId, points)
+  }
+
+  fun endWiredCancellationStroke(strokeId: Long) {
+    wiredSession.endCancellationStroke(strokeId)
+  }
+
+  fun undoWiredCancellationStroke() {
+    wiredSession.undoCancellationStroke()
+  }
+
+  fun clearWiredCancellationCanvas() {
+    wiredSession.clearCancellationCanvas()
+  }
+
+  fun setWiredCancellationStylusOnly(stylusOnly: Boolean) {
+    wiredSession.setCancellationStylusOnly(stylusOnly)
+  }
+
+  fun recordRejectedWiredCancellationTouch() {
+    wiredSession.recordRejectedCancellationTouch()
+  }
+
+  fun retrySubmitWiredCancellationFinish() {
+    wiredSession.retrySubmitCancellationFinish()
+  }
+
+  fun toggleWiredCancellationTileAdjustment(tileIndex: Int) {
+    wiredSession.toggleCancellationTileAdjustment(tileIndex)
+  }
+
+  fun resetWiredCancellationManualAdjustments() {
+    wiredSession.resetCancellationManualAdjustments()
+  }
+
+  fun adjustWiredCancellationFinalScore(delta: Int) {
+    wiredSession.adjustCancellationFinalScore(delta)
+  }
+
+  fun confirmWiredCancellationFinalGrade() {
+    wiredSession.confirmCancellationFinalGrade()
+  }
+
+  fun clearWiredCancellationRecords() {
+    wiredSession.clearCancellationRecords()
   }
 
   fun clearWiredLogs() {
