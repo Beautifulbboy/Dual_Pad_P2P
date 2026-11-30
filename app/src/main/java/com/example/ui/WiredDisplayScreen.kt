@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -62,6 +66,7 @@ import com.example.p2p.model.LogEntry
 import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.TransportMode
+import com.example.p2p.model.VoiceSessionPhase
 import com.example.p2p.wired.UnifiedTransportState
 import com.example.p2p.wired.WiredConnectionState
 import com.example.ui.theme.LabBackground
@@ -80,6 +85,7 @@ fun WiredDisplayScreen(
   displayedQuestion: DisplayedQuestionCommand?,
   submittedAnswer: SubmittedAnswerState?,
   displayDrawingState: DisplayDrawingState,
+  displayVoiceState: DisplayVoiceState,
   displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
@@ -102,12 +108,31 @@ fun WiredDisplayScreen(
   onToggleDrawingStylusOnly: (Boolean) -> Unit,
   onRejectedDrawingTouch: () -> Unit,
   onRetrySubmitDrawingFinish: () -> Unit,
+  onVoiceMicPermissionUpdated: () -> Unit,
   onClearLogs: () -> Unit
 ) {
   BackHandler { onExit() }
   KeepScreenOnEffect()
 
   var showLogs by rememberSaveable { mutableStateOf(false) }
+  var autoRequestedMicSeq by rememberSaveable { mutableStateOf(-1L) }
+
+  val voiceMicPermissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestPermission()
+    ) {
+      onVoiceMicPermissionUpdated()
+    }
+
+  LaunchedEffect(displayVoiceState.phase, displayVoiceState.seq) {
+    if (displayVoiceState.phase == VoiceSessionPhase.PERMISSION_REQUIRED &&
+      !displayVoiceState.hasMicPermission &&
+      autoRequestedMicSeq != displayVoiceState.seq
+    ) {
+      autoRequestedMicSeq = displayVoiceState.seq
+      voiceMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
 
   LaunchedEffect(displayedCommand?.messageId) {
     val cmd = displayedCommand ?: return@LaunchedEffect
@@ -187,6 +212,8 @@ fun WiredDisplayScreen(
                   append(" · NSD: ${wiredState.nsdStatus}")
                 }
                 when {
+                  displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null ->
+                    append(" · 语音播报 ${displayVoiceState.question.questionId} #${displayVoiceState.seq}")
                   displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
                     append(" · 画图 ${displayDrawingState.command.question.questionId} #${displayDrawingState.command.seq}")
                   displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
@@ -242,6 +269,8 @@ fun WiredDisplayScreen(
       ) {
         val bannerText =
           when {
+            displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null ->
+              "有线连接已中断（保留当前语音题 ${displayVoiceState.question.questionId}）：${wiredState.lastError ?: "请重插网线/USB线并重试"}"
             displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
               "有线连接已中断（保留当前画图题 ${displayDrawingState.command.question.questionId}）：${wiredState.lastError ?: "请重插网线/USB线并重试"}"
             displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
@@ -273,9 +302,10 @@ fun WiredDisplayScreen(
         }
       }
 
-      // Central Viewport: Interactive Drawing, Interactive Question OR ContentScale.Fit Image
+      // Central Viewport: Voice, Interactive Drawing, Interactive Question OR ContentScale.Fit Image
       val isInteractiveMode =
-        (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
+        (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) ||
+          (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
           (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null)
       Box(
         contentAlignment = Alignment.Center,
@@ -288,7 +318,15 @@ fun WiredDisplayScreen(
             .border(1.dp, LabOutline, RoundedCornerShape(18.dp))
             .testTag("wired_display_image_viewport")
       ) {
-        if (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) {
+        if (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) {
+          SharedDisplayVoiceViewport(
+            displayVoiceState = displayVoiceState,
+            isConnected = wiredState.state == UnifiedTransportState.CONNECTED,
+            onGrantMicPermission = {
+              voiceMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+          )
+        } else if (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) {
           SharedDisplayDrawingViewport(
             displayState = displayDrawingState,
             isConnected = wiredState.state == UnifiedTransportState.CONNECTED,

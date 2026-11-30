@@ -8,11 +8,13 @@ import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DiscoveredDevice
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -26,6 +28,7 @@ import com.example.p2p.model.P2pEvent
 import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.protocol.DecodeResult
 import com.example.p2p.protocol.HandshakeValidation
 import com.example.p2p.protocol.HandshakeValidator
@@ -105,6 +108,7 @@ class DemoSession(
   private val sequenceGuard = SessionSequenceGuard()
   private val questionHelper = QuestionSessionHelper(scope)
   private val drawingHelper = DrawingSessionHelper(scope, appContext)
+  private val voiceHelper = VoiceSessionHelper(scope, appContext)
   private val _displayContentMode = MutableStateFlow(DisplayContentMode.NONE)
 
   val questionTelemetry: StateFlow<ControllerQuestionTelemetry> = questionHelper.questionTelemetry
@@ -112,6 +116,8 @@ class DemoSession(
   val submittedAnswer: StateFlow<SubmittedAnswerState?> = questionHelper.submittedAnswer
   val drawingTelemetry: StateFlow<ControllerDrawingTelemetry> = drawingHelper.drawingTelemetry
   val displayDrawingState: StateFlow<DisplayDrawingState> = drawingHelper.displayState
+  val voiceTelemetry: StateFlow<ControllerVoiceTelemetry> = voiceHelper.voiceTelemetry
+  val displayVoiceState: StateFlow<DisplayVoiceState> = voiceHelper.displayVoiceState
   val displayContentMode: StateFlow<DisplayContentMode> = _displayContentMode.asStateFlow()
 
   @Volatile private var lastPushedContentMode: DisplayContentMode = DisplayContentMode.NONE
@@ -160,6 +166,7 @@ class DemoSession(
     }
     connectionManager.unregister()
     transport.stop()
+    voiceHelper.dispose()
     initialized = false
   }
 
@@ -200,6 +207,7 @@ class DemoSession(
     _displayContentMode.value = DisplayContentMode.NONE
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
+    voiceHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.IDLE,
@@ -233,6 +241,7 @@ class DemoSession(
     _displayContentMode.value = DisplayContentMode.NONE
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
+    voiceHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.WAITING,
@@ -256,6 +265,7 @@ class DemoSession(
     _displayContentMode.value = DisplayContentMode.NONE
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
+    voiceHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.IDLE,
@@ -517,6 +527,7 @@ class DemoSession(
     }
     questionHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
     drawingHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
+    voiceHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
     val nextPhase =
       if (_connectionState.value.role != null) ConnectionPhase.DISCONNECTED else ConnectionPhase.IDLE
     updateConnectionState {
@@ -790,6 +801,62 @@ class DemoSession(
 
   fun clearSavedDrawings() {
     drawingHelper.clearSavedDrawings()
+  }
+
+  fun sendShowVoicePrompt(question: VoiceQuestion) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.phase != ConnectionPhase.READY) {
+      appendLog(LogCategory.ERR, "Ignored sendShowVoicePrompt(${question.questionId}): not in READY controller state")
+      return
+    }
+    lastPushedContentMode = DisplayContentMode.VOICE
+    voiceHelper.sendShowVoicePrompt(
+      question = question,
+      nextSeq = { ++currentSeqCounter },
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun gradeAndStopVoiceRecording(isCorrect: Boolean) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER) return
+    voiceHelper.gradeAndStopRecording(
+      isCorrect = isCorrect,
+      sessionId = activeControllerSessionId,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun togglePlayVoiceRecording(recordingId: String) {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    voiceHelper.togglePlayRecording(recordingId = recordingId, onLog = ::appendLog)
+  }
+
+  fun stopVoicePlayback() {
+    voiceHelper.stopControllerPlayback()
+  }
+
+  fun clearVoiceRecords() {
+    voiceHelper.clearRecords()
+  }
+
+  fun refreshVoiceMicPermission() {
+    voiceHelper.refreshDisplayMicPermission()
+  }
+
+  fun retryVoiceRecordingAfterPermission() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    voiceHelper.retryRecordingAfterPermissionGrant(
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
   }
 
   // ---- P2pConnectionCallbacks ----
@@ -1081,6 +1148,51 @@ class DemoSession(
         if (_connectionState.value.role != DeviceRole.DISPLAY) return
         drawingHelper.handleDrawingFinishAck(msg, ::appendLog)
       }
+      is ProtocolMessage.ShowVoicePrompt -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts SHOW_VOICE_PROMPT")
+          return
+        }
+        voiceHelper.handleShowVoicePrompt(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+          sendProtocolError = ::sendProtocolError,
+          sendLine = transport::sendRawLine,
+          onAccepted = { _displayContentMode.value = DisplayContentMode.VOICE },
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.VoiceStatusUpdate -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        voiceHelper.handleVoiceStatusUpdate(msg, activeControllerSessionId, ::appendLog)
+      }
+      is ProtocolMessage.VoiceStopAndGrade -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts VOICE_STOP_AND_GRADE")
+          return
+        }
+        voiceHelper.handleStopAndGrade(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.VoiceAudioChunk -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        voiceHelper.handleVoiceAudioChunk(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.VoiceRecordingAck -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) return
+        voiceHelper.handleVoiceRecordingAck(msg, ::appendLog)
+      }
       is ProtocolMessage.Ping -> handlePing(msg)
       is ProtocolMessage.Pong -> {
         // Keep-alive activity already updated in SocketTransport
@@ -1164,6 +1276,13 @@ class DemoSession(
               if (pendingTarget != null) {
                 appendLog(LogCategory.SESSION, "Syncing latest target image=$pendingTarget after reconnect")
                 sendShowImageInternal(pendingTarget, attempt = 0)
+              }
+            }
+            DisplayContentMode.VOICE -> {
+              val pendingVoice = voiceHelper.voiceToResyncOnReconnect()
+              if (pendingVoice != null) {
+                appendLog(LogCategory.SESSION, "Syncing voice prompt=${pendingVoice.questionId} after reconnect")
+                sendShowVoicePrompt(pendingVoice)
               }
             }
             DisplayContentMode.NONE -> Unit

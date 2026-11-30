@@ -59,11 +59,13 @@ import androidx.compose.ui.unit.dp
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.TransportMode
+import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.wired.EthernetPeer
 import com.example.p2p.wired.ProbedUsbAccessory
 import com.example.p2p.wired.ProbedUsbDevice
@@ -89,6 +91,7 @@ fun WiredControllerScreen(
   telemetry: ControllerTelemetry,
   questionTelemetry: ControllerQuestionTelemetry,
   drawingTelemetry: ControllerDrawingTelemetry,
+  voiceTelemetry: ControllerVoiceTelemetry,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onRefreshEthernetLink: () -> Unit,
@@ -106,6 +109,10 @@ fun WiredControllerScreen(
   onClearAnswerRecords: () -> Unit,
   onSendDrawing: (DrawingQuestion) -> Unit,
   onClearSavedDrawings: () -> Unit,
+  onSendVoicePrompt: (VoiceQuestion) -> Unit,
+  onGradeVoice: (Boolean) -> Unit,
+  onTogglePlayVoiceRecording: (String) -> Unit,
+  onClearVoiceRecords: () -> Unit,
   onClearLogs: () -> Unit
 ) {
   BackHandler { onBack() }
@@ -208,6 +215,16 @@ fun WiredControllerScreen(
                     onClearSavedDrawings = onClearSavedDrawings
                   )
                 }
+                2 -> {
+                  SharedVoiceControlPanel(
+                    isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                    voiceTelemetry = voiceTelemetry,
+                    onSendVoicePrompt = onSendVoicePrompt,
+                    onGradeAndStop = onGradeVoice,
+                    onTogglePlayRecording = onTogglePlayVoiceRecording,
+                    onClearRecords = onClearVoiceRecords
+                  )
+                }
                 else -> {
                   SharedStimulusControlPanel(
                     isReady = wiredState.state == UnifiedTransportState.CONNECTED,
@@ -247,6 +264,16 @@ fun WiredControllerScreen(
                   drawingTelemetry = drawingTelemetry,
                   onSendDrawing = onSendDrawing,
                   onClearSavedDrawings = onClearSavedDrawings
+                )
+              }
+              2 -> {
+                SharedVoiceControlPanel(
+                  isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                  voiceTelemetry = voiceTelemetry,
+                  onSendVoicePrompt = onSendVoicePrompt,
+                  onGradeAndStop = onGradeVoice,
+                  onTogglePlayRecording = onTogglePlayVoiceRecording,
+                  onClearRecords = onClearVoiceRecords
                 )
               }
               else -> {

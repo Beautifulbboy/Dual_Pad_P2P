@@ -66,9 +66,15 @@ sealed interface DrawingSequenceCheckResult {
   data class Reject(val code: String, val reason: String) : DrawingSequenceCheckResult
 }
 
+sealed interface VoiceSequenceCheckResult {
+  data class AcceptNew(val seq: Long, val questionId: String) : VoiceSequenceCheckResult
+  data class DuplicateAck(val seq: Long, val questionId: String) : VoiceSequenceCheckResult
+  data class Reject(val code: String, val reason: String) : VoiceSequenceCheckResult
+}
+
 /**
  * Enforces per-session monotonic sequence numbers on the Display side across
- * SHOW_IMAGE, SHOW_QUESTION, and SHOW_DRAWING commands so stale messages never revert state.
+ * SHOW_IMAGE, SHOW_QUESTION, SHOW_DRAWING, and SHOW_VOICE_PROMPT commands so stale messages never revert state.
  */
 class SessionSequenceGuard {
   var activeSessionId: String? = null
@@ -81,6 +87,8 @@ class SessionSequenceGuard {
     private set
   var lastAppliedDrawingId: String? = null
     private set
+  var lastAppliedVoiceId: String? = null
+    private set
 
   fun bindSession(sessionId: String) {
     if (activeSessionId != sessionId) {
@@ -89,6 +97,7 @@ class SessionSequenceGuard {
       lastAppliedImageId = null
       lastAppliedQuestionId = null
       lastAppliedDrawingId = null
+      lastAppliedVoiceId = null
     }
   }
 
@@ -98,6 +107,7 @@ class SessionSequenceGuard {
     lastAppliedImageId = null
     lastAppliedQuestionId = null
     lastAppliedDrawingId = null
+    lastAppliedVoiceId = null
   }
 
   fun evaluate(command: ProtocolMessage.ShowImage): SequenceCheckResult {
@@ -115,6 +125,7 @@ class SessionSequenceGuard {
         lastAppliedImageId = command.imageId
         lastAppliedQuestionId = null
         lastAppliedDrawingId = null
+        lastAppliedVoiceId = null
         SequenceCheckResult.AcceptNew(command.seq, command.imageId)
       }
       command.seq == lastAppliedSeq && command.imageId == lastAppliedImageId -> {
@@ -144,6 +155,7 @@ class SessionSequenceGuard {
         lastAppliedQuestionId = command.question.questionId
         lastAppliedImageId = null
         lastAppliedDrawingId = null
+        lastAppliedVoiceId = null
         QuestionSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
       }
       command.seq == lastAppliedSeq && command.question.questionId == lastAppliedQuestionId -> {
@@ -173,6 +185,7 @@ class SessionSequenceGuard {
         lastAppliedDrawingId = command.question.questionId
         lastAppliedImageId = null
         lastAppliedQuestionId = null
+        lastAppliedVoiceId = null
         DrawingSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
       }
       command.seq == lastAppliedSeq && command.question.questionId == lastAppliedDrawingId -> {
@@ -182,6 +195,36 @@ class SessionSequenceGuard {
         DrawingSequenceCheckResult.Reject(
           "STALE_SEQUENCE",
           "Ignored stale/conflicting drawing seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
+        )
+      }
+    }
+  }
+
+  fun evaluateVoice(command: ProtocolMessage.ShowVoicePrompt): VoiceSequenceCheckResult {
+    val currentSession = activeSessionId
+      ?: return VoiceSequenceCheckResult.Reject("NO_ACTIVE_SESSION", "Handshake not completed")
+    if (command.sessionId != currentSession) {
+      return VoiceSequenceCheckResult.Reject(
+        "SESSION_MISMATCH",
+        "Expected session $currentSession but got ${command.sessionId}"
+      )
+    }
+    return when {
+      command.seq > lastAppliedSeq -> {
+        lastAppliedSeq = command.seq
+        lastAppliedVoiceId = command.question.questionId
+        lastAppliedImageId = null
+        lastAppliedQuestionId = null
+        lastAppliedDrawingId = null
+        VoiceSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
+      }
+      command.seq == lastAppliedSeq && command.question.questionId == lastAppliedVoiceId -> {
+        VoiceSequenceCheckResult.DuplicateAck(command.seq, command.question.questionId)
+      }
+      else -> {
+        VoiceSequenceCheckResult.Reject(
+          "STALE_SEQUENCE",
+          "Ignored stale/conflicting voice seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
         )
       }
     }

@@ -5,14 +5,17 @@ import android.hardware.usb.UsbAccessory
 import android.os.Build
 import com.example.p2p.DrawingSessionHelper
 import com.example.p2p.QuestionSessionHelper
+import com.example.p2p.VoiceSessionHelper
 import com.example.p2p.model.AckStatus
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -24,6 +27,7 @@ import com.example.p2p.model.LogEntry
 import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.TransportMode
+import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.protocol.DecodeResult
 import com.example.p2p.protocol.HandshakeValidation
 import com.example.p2p.protocol.HandshakeValidator
@@ -76,6 +80,7 @@ class WiredSession(
   private val sequenceGuard = SessionSequenceGuard()
   private val questionHelper = QuestionSessionHelper(scope)
   private val drawingHelper = DrawingSessionHelper(scope, appContext)
+  private val voiceHelper = VoiceSessionHelper(scope, appContext)
   private val _displayContentMode = MutableStateFlow(DisplayContentMode.NONE)
 
   val questionTelemetry: StateFlow<ControllerQuestionTelemetry> = questionHelper.questionTelemetry
@@ -83,6 +88,8 @@ class WiredSession(
   val submittedAnswer: StateFlow<SubmittedAnswerState?> = questionHelper.submittedAnswer
   val drawingTelemetry: StateFlow<ControllerDrawingTelemetry> = drawingHelper.drawingTelemetry
   val displayDrawingState: StateFlow<DisplayDrawingState> = drawingHelper.displayState
+  val voiceTelemetry: StateFlow<ControllerVoiceTelemetry> = voiceHelper.voiceTelemetry
+  val displayVoiceState: StateFlow<DisplayVoiceState> = voiceHelper.displayVoiceState
   val displayContentMode: StateFlow<DisplayContentMode> = _displayContentMode.asStateFlow()
 
   @Volatile private var lastPushedContentMode: DisplayContentMode = DisplayContentMode.NONE
@@ -197,6 +204,7 @@ class WiredSession(
     _displayContentMode.value = DisplayContentMode.NONE
     questionHelper.resetAll(preserveDisplayContent = false)
     drawingHelper.resetAll(preserveDisplayContent = false)
+    voiceHelper.resetAll(preserveDisplayContent = false)
 
     updateState {
       WiredConnectionState(
@@ -823,6 +831,61 @@ class WiredSession(
     drawingHelper.clearSavedDrawings()
   }
 
+  fun sendShowVoicePrompt(question: VoiceQuestion) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.state != UnifiedTransportState.CONNECTED) {
+      appendLog(LogCategory.ERR, "Ignored wired sendShowVoicePrompt(${question.questionId}): not CONNECTED")
+      return
+    }
+    lastPushedContentMode = DisplayContentMode.VOICE
+    voiceHelper.sendShowVoicePrompt(
+      question = question,
+      nextSeq = { ++currentSeqCounter },
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.WIRED_ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+      sendLine = ::sendMessage,
+      onLog = ::appendLog
+    )
+  }
+
+  fun gradeAndStopVoiceRecording(isCorrect: Boolean) {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    voiceHelper.gradeAndStopRecording(
+      isCorrect = isCorrect,
+      sessionId = activeControllerSessionId,
+      isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+      sendLine = ::sendMessage,
+      onLog = ::appendLog
+    )
+  }
+
+  fun togglePlayVoiceRecording(recordingId: String) {
+    if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+    voiceHelper.togglePlayRecording(recordingId = recordingId, onLog = ::appendLog)
+  }
+
+  fun stopVoicePlayback() {
+    voiceHelper.stopControllerPlayback()
+  }
+
+  fun clearVoiceRecords() {
+    voiceHelper.clearRecords()
+  }
+
+  fun refreshVoiceMicPermission() {
+    voiceHelper.refreshDisplayMicPermission()
+  }
+
+  fun retryVoiceRecordingAfterPermission() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    voiceHelper.retryRecordingAfterPermissionGrant(
+      isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+      sendLine = ::sendMessage,
+      onLog = ::appendLog
+    )
+  }
+
   override suspend fun disconnect() {
     manualDisconnectInProgress = true
     stopAllInternal(clearDisplayed = false, preserveRole = true)
@@ -859,6 +922,7 @@ class WiredSession(
   override fun dispose() {
     manualDisconnectInProgress = true
     stopAllInternal(clearDisplayed = true, preserveRole = false)
+    voiceHelper.dispose()
     ethernetNsd.dispose()
   }
 
@@ -893,6 +957,7 @@ class WiredSession(
     }
     questionHelper.resetAll(preserveDisplayContent = !clearDisplayed)
     drawingHelper.resetAll(preserveDisplayContent = !clearDisplayed)
+    voiceHelper.resetAll(preserveDisplayContent = !clearDisplayed)
   }
 
   // ---- Ethernet Callbacks ----
@@ -1123,6 +1188,51 @@ class WiredSession(
         if (_connectionState.value.role != DeviceRole.DISPLAY) return
         drawingHelper.handleDrawingFinishAck(msg, ::appendLog)
       }
+      is ProtocolMessage.ShowVoicePrompt -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts SHOW_VOICE_PROMPT")
+          return
+        }
+        voiceHelper.handleShowVoicePrompt(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+          sendProtocolError = ::sendProtocolError,
+          sendLine = ::sendMessage,
+          onAccepted = { _displayContentMode.value = DisplayContentMode.VOICE },
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.VoiceStatusUpdate -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        voiceHelper.handleVoiceStatusUpdate(msg, activeControllerSessionId, ::appendLog)
+      }
+      is ProtocolMessage.VoiceStopAndGrade -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts VOICE_STOP_AND_GRADE")
+          return
+        }
+        voiceHelper.handleStopAndGrade(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = ::sendMessage,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.VoiceAudioChunk -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        voiceHelper.handleVoiceAudioChunk(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          sendLine = ::sendMessage,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.VoiceRecordingAck -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) return
+        voiceHelper.handleVoiceRecordingAck(msg, ::appendLog)
+      }
       is ProtocolMessage.Ping -> handlePing(msg)
       is ProtocolMessage.Pong -> Unit
       is ProtocolMessage.ErrorMsg -> {
@@ -1213,6 +1323,13 @@ class WiredSession(
               if (pendingTarget != null) {
                 appendLog(LogCategory.SESSION, "Syncing latest target image=$pendingTarget after wired reconnect")
                 sendShowImageInternal(pendingTarget, attempt = 0)
+              }
+            }
+            DisplayContentMode.VOICE -> {
+              val pendingVoice = voiceHelper.voiceToResyncOnReconnect()
+              if (pendingVoice != null) {
+                appendLog(LogCategory.SESSION, "Syncing voice prompt=${pendingVoice.questionId} after wired reconnect")
+                sendShowVoicePrompt(pendingVoice)
               }
             }
             DisplayContentMode.NONE -> Unit

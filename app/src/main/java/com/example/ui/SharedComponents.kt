@@ -792,12 +792,13 @@ fun ControllerInteractionTabs(
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(6.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+      horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
       val tabs =
         listOf(
           "题目作答" to "tab_question_mode",
-          "画图作答 15s" to "tab_drawing_mode",
+          "画图 15s" to "tab_drawing_mode",
+          "语音播报" to "tab_voice_mode",
           "图片 A/B/C" to "tab_image_mode"
         )
       tabs.forEachIndexed { idx, (label, tag) ->
@@ -805,6 +806,7 @@ fun ControllerInteractionTabs(
         Button(
           onClick = { onSelectTab(idx) },
           shape = RoundedCornerShape(10.dp),
+          contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
           colors =
             ButtonDefaults.buttonColors(
               containerColor = if (selected) LabCyan.copy(alpha = 0.22f) else LabSurfaceElevated,
@@ -823,7 +825,7 @@ fun ControllerInteractionTabs(
         ) {
           Text(
             text = label,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

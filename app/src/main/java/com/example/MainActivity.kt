@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
         val submittedAnswer by viewModel.submittedAnswer.collectAsStateWithLifecycle()
         val drawingTelemetry by viewModel.drawingTelemetry.collectAsStateWithLifecycle()
         val displayDrawingState by viewModel.displayDrawingState.collectAsStateWithLifecycle()
+        val voiceTelemetry by viewModel.voiceTelemetry.collectAsStateWithLifecycle()
+        val displayVoiceState by viewModel.displayVoiceState.collectAsStateWithLifecycle()
         val displayContentMode by viewModel.displayContentMode.collectAsStateWithLifecycle()
         val logs by viewModel.logs.collectAsStateWithLifecycle()
 
@@ -62,6 +64,8 @@ class MainActivity : ComponentActivity() {
         val wiredSubmittedAnswer by viewModel.wiredSubmittedAnswer.collectAsStateWithLifecycle()
         val wiredDrawingTelemetry by viewModel.wiredDrawingTelemetry.collectAsStateWithLifecycle()
         val wiredDisplayDrawingState by viewModel.wiredDisplayDrawingState.collectAsStateWithLifecycle()
+        val wiredVoiceTelemetry by viewModel.wiredVoiceTelemetry.collectAsStateWithLifecycle()
+        val wiredDisplayVoiceState by viewModel.wiredDisplayVoiceState.collectAsStateWithLifecycle()
         val wiredDisplayContentMode by viewModel.wiredDisplayContentMode.collectAsStateWithLifecycle()
         val wiredLogs by viewModel.wiredLogs.collectAsStateWithLifecycle()
 
@@ -128,6 +132,7 @@ class MainActivity : ComponentActivity() {
                   telemetry = telemetry,
                   questionTelemetry = questionTelemetry,
                   drawingTelemetry = drawingTelemetry,
+                  voiceTelemetry = voiceTelemetry,
                   logs = logs,
                   onBack = viewModel::exitRole,
                   onStartDnsSdDiscovery = viewModel::startDnsSdDiscovery,
@@ -144,6 +149,10 @@ class MainActivity : ComponentActivity() {
                   onClearAnswerRecords = viewModel::clearAnswerRecords,
                   onSendDrawing = viewModel::sendShowDrawing,
                   onClearSavedDrawings = viewModel::clearSavedDrawings,
+                  onSendVoicePrompt = viewModel::sendShowVoicePrompt,
+                  onGradeVoice = viewModel::gradeAndStopVoiceRecording,
+                  onTogglePlayVoiceRecording = viewModel::togglePlayVoiceRecording,
+                  onClearVoiceRecords = viewModel::clearVoiceRecords,
                   onClearLogs = viewModel::clearLogs,
                   onRequestPermissions = requestP2pPermissions,
                   onOpenWifiSettings = openWifiSettings,
@@ -159,6 +168,7 @@ class MainActivity : ComponentActivity() {
                   displayedQuestion = displayedQuestion,
                   submittedAnswer = submittedAnswer,
                   displayDrawingState = displayDrawingState,
+                  displayVoiceState = displayVoiceState,
                   displayContentMode = displayContentMode,
                   logs = logs,
                   onExit = viewModel::exitRole,
@@ -177,6 +187,7 @@ class MainActivity : ComponentActivity() {
                   onToggleDrawingStylusOnly = viewModel::setDrawingStylusOnly,
                   onRejectedDrawingTouch = viewModel::recordRejectedDrawingTouch,
                   onRetrySubmitDrawingFinish = viewModel::retrySubmitDrawingFinish,
+                  onVoiceMicPermissionUpdated = viewModel::onVoiceMicPermissionUpdated,
                   onClearLogs = viewModel::clearLogs,
                   onRequestPermissions = requestP2pPermissions,
                   onOpenWifiSettings = openWifiSettings,
@@ -219,6 +230,7 @@ class MainActivity : ComponentActivity() {
                   telemetry = wiredTelemetry,
                   questionTelemetry = wiredQuestionTelemetry,
                   drawingTelemetry = wiredDrawingTelemetry,
+                  voiceTelemetry = wiredVoiceTelemetry,
                   logs = wiredLogs,
                   onBack = viewModel::exitRole,
                   onRefreshEthernetLink = viewModel::refreshEthernetLink,
@@ -236,6 +248,10 @@ class MainActivity : ComponentActivity() {
                   onClearAnswerRecords = viewModel::clearWiredAnswerRecords,
                   onSendDrawing = viewModel::sendWiredDrawing,
                   onClearSavedDrawings = viewModel::clearWiredSavedDrawings,
+                  onSendVoicePrompt = viewModel::sendWiredVoicePrompt,
+                  onGradeVoice = viewModel::gradeAndStopWiredVoiceRecording,
+                  onTogglePlayVoiceRecording = viewModel::togglePlayWiredVoiceRecording,
+                  onClearVoiceRecords = viewModel::clearWiredVoiceRecords,
                   onClearLogs = viewModel::clearWiredLogs
                 )
               }
@@ -246,6 +262,7 @@ class MainActivity : ComponentActivity() {
                   displayedQuestion = wiredDisplayedQuestion,
                   submittedAnswer = wiredSubmittedAnswer,
                   displayDrawingState = wiredDisplayDrawingState,
+                  displayVoiceState = wiredDisplayVoiceState,
                   displayContentMode = wiredDisplayContentMode,
                   logs = wiredLogs,
                   onExit = viewModel::exitRole,
@@ -268,6 +285,7 @@ class MainActivity : ComponentActivity() {
                   onToggleDrawingStylusOnly = viewModel::setWiredDrawingStylusOnly,
                   onRejectedDrawingTouch = viewModel::recordRejectedWiredDrawingTouch,
                   onRetrySubmitDrawingFinish = viewModel::retrySubmitWiredDrawingFinish,
+                  onVoiceMicPermissionUpdated = viewModel::onWiredVoiceMicPermissionUpdated,
                   onClearLogs = viewModel::clearWiredLogs
                 )
               }

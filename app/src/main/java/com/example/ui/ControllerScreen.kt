@@ -64,6 +64,7 @@ import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DiscoveredDevice
 import com.example.p2p.model.DiscoverySource
@@ -71,6 +72,7 @@ import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.model.VoiceQuestion
 import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabBackground
 import com.example.ui.theme.LabCoral
@@ -93,6 +95,7 @@ fun ControllerScreen(
   telemetry: ControllerTelemetry,
   questionTelemetry: ControllerQuestionTelemetry,
   drawingTelemetry: ControllerDrawingTelemetry,
+  voiceTelemetry: ControllerVoiceTelemetry,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onStartDnsSdDiscovery: () -> Unit,
@@ -109,6 +112,10 @@ fun ControllerScreen(
   onClearAnswerRecords: () -> Unit,
   onSendDrawing: (DrawingQuestion) -> Unit,
   onClearSavedDrawings: () -> Unit,
+  onSendVoicePrompt: (VoiceQuestion) -> Unit,
+  onGradeVoice: (Boolean) -> Unit,
+  onTogglePlayVoiceRecording: (String) -> Unit,
+  onClearVoiceRecords: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -208,6 +215,16 @@ fun ControllerScreen(
                     onClearSavedDrawings = onClearSavedDrawings
                   )
                 }
+                2 -> {
+                  SharedVoiceControlPanel(
+                    isReady = connectionState.phase == ConnectionPhase.READY,
+                    voiceTelemetry = voiceTelemetry,
+                    onSendVoicePrompt = onSendVoicePrompt,
+                    onGradeAndStop = onGradeVoice,
+                    onTogglePlayRecording = onTogglePlayVoiceRecording,
+                    onClearRecords = onClearVoiceRecords
+                  )
+                }
                 else -> {
                   StimulusControlPanel(
                     isReady = connectionState.phase == ConnectionPhase.READY,
@@ -244,6 +261,16 @@ fun ControllerScreen(
                   drawingTelemetry = drawingTelemetry,
                   onSendDrawing = onSendDrawing,
                   onClearSavedDrawings = onClearSavedDrawings
+                )
+              }
+              2 -> {
+                SharedVoiceControlPanel(
+                  isReady = connectionState.phase == ConnectionPhase.READY,
+                  voiceTelemetry = voiceTelemetry,
+                  onSendVoicePrompt = onSendVoicePrompt,
+                  onGradeAndStop = onGradeVoice,
+                  onTogglePlayRecording = onTogglePlayVoiceRecording,
+                  onClearRecords = onClearVoiceRecords
                 )
               }
               else -> {

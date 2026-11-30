@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +54,7 @@ import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -59,6 +63,7 @@ import com.example.p2p.model.LogEntry
 import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.model.VoiceSessionPhase
 import com.example.ui.theme.LabBackground
 import com.example.ui.theme.LabCyan
 import com.example.ui.theme.LabOutline
@@ -75,6 +80,7 @@ fun DisplayScreen(
   displayedQuestion: DisplayedQuestionCommand?,
   submittedAnswer: SubmittedAnswerState?,
   displayDrawingState: DisplayDrawingState,
+  displayVoiceState: DisplayVoiceState,
   displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
@@ -93,6 +99,7 @@ fun DisplayScreen(
   onToggleDrawingStylusOnly: (Boolean) -> Unit,
   onRejectedDrawingTouch: () -> Unit,
   onRetrySubmitDrawingFinish: () -> Unit,
+  onVoiceMicPermissionUpdated: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -103,6 +110,24 @@ fun DisplayScreen(
   KeepScreenOnEffect()
 
   var showLogs by rememberSaveable { mutableStateOf(false) }
+  var autoRequestedMicSeq by rememberSaveable { mutableStateOf(-1L) }
+
+  val voiceMicPermissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestPermission()
+    ) {
+      onVoiceMicPermissionUpdated()
+    }
+
+  LaunchedEffect(displayVoiceState.phase, displayVoiceState.seq) {
+    if (displayVoiceState.phase == VoiceSessionPhase.PERMISSION_REQUIRED &&
+      !displayVoiceState.hasMicPermission &&
+      autoRequestedMicSeq != displayVoiceState.seq
+    ) {
+      autoRequestedMicSeq = displayVoiceState.seq
+      voiceMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
 
   // Wait until Compose applies and renders the frame with the updated image before sending ACK
   LaunchedEffect(displayedCommand?.messageId) {
@@ -173,6 +198,8 @@ fun DisplayScreen(
                   append("广播服务 _dualpad._tcp")
                 }
                 when {
+                  displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null ->
+                    append(" · 语音播报 ${displayVoiceState.question.questionId} #${displayVoiceState.seq}")
                   displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
                     append(" · 画图 ${displayDrawingState.command.question.questionId} #${displayDrawingState.command.seq}")
                   displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
@@ -242,6 +269,8 @@ fun DisplayScreen(
       ) {
         val bannerText =
           when {
+            displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null ->
+              "连接已中断（保留当前语音题 ${displayVoiceState.question.questionId}）：${connectionState.lastError ?: "请重新等待连接"}"
             displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
               "连接已中断（保留当前画图题 ${displayDrawingState.command.question.questionId}）：${connectionState.lastError ?: "请重新等待连接"}"
             displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
@@ -254,9 +283,10 @@ fun DisplayScreen(
         WarningBanner(text = bannerText, isError = true)
       }
 
-      // Central Viewport: Interactive Drawing, Interactive Question OR ContentScale.Fit Image
+      // Central Viewport: Voice, Interactive Drawing, Interactive Question OR ContentScale.Fit Image
       val isInteractiveMode =
-        (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
+        (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) ||
+          (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
           (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null)
       Box(
         contentAlignment = Alignment.Center,
@@ -269,7 +299,15 @@ fun DisplayScreen(
             .border(1.dp, LabOutline, RoundedCornerShape(18.dp))
             .testTag("display_image_viewport")
       ) {
-        if (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) {
+        if (displayContentMode == DisplayContentMode.VOICE && displayVoiceState.question != null) {
+          SharedDisplayVoiceViewport(
+            displayVoiceState = displayVoiceState,
+            isConnected = connectionState.phase == ConnectionPhase.READY,
+            onGrantMicPermission = {
+              voiceMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+          )
+        } else if (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) {
           SharedDisplayDrawingViewport(
             displayState = displayDrawingState,
             isConnected = connectionState.phase == ConnectionPhase.READY,

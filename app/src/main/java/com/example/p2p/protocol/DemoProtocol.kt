@@ -6,6 +6,8 @@ import com.example.p2p.model.DrawingPoint
 import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.QuestionOption
+import com.example.p2p.model.VoiceQuestion
+import com.example.p2p.model.VoiceSessionPhase
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -67,7 +69,21 @@ data class WirePayload(
   val strokeCount: Int? = null,
   val pointCount: Int? = null,
   val stylusPointCount: Int? = null,
-  val savedFilePath: String? = null
+  val savedFilePath: String? = null,
+  val digits: List<String>? = null,
+  val pointsValue: Int? = null,
+  val digitIntervalMs: Long? = null,
+  val speechRate: Float? = null,
+  val recordingId: String? = null,
+  val voicePhase: String? = null,
+  val currentDigitIndex: Int? = null,
+  val micLevel: Float? = null,
+  val isCorrect: Boolean? = null,
+  val scoreAwarded: Int? = null,
+  val chunkIndex: Int? = null,
+  val sampleRate: Int? = null,
+  val audioDataBase64: String? = null,
+  val isLast: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -259,6 +275,75 @@ sealed interface ProtocolMessage {
     override val type: String = TYPE_DRAWING_FINISH_ACK
   }
 
+  data class ShowVoicePrompt(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val question: VoiceQuestion
+  ) : ProtocolMessage {
+    override val type: String = TYPE_SHOW_VOICE_PROMPT
+  }
+
+  data class VoiceStatusUpdate(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val recordingId: String? = null,
+    val voicePhase: VoiceSessionPhase,
+    val currentDigitIndex: Int = -1,
+    val durationMs: Long = 0L,
+    val micLevel: Float = 0f,
+    val message: String? = null
+  ) : ProtocolMessage {
+    override val type: String = TYPE_VOICE_STATUS_UPDATE
+  }
+
+  data class VoiceStopAndGrade(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val recordingId: String? = null,
+    val isCorrect: Boolean,
+    val scoreAwarded: Int
+  ) : ProtocolMessage {
+    override val type: String = TYPE_VOICE_STOP_AND_GRADE
+  }
+
+  data class VoiceAudioChunk(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val recordingId: String,
+    val chunkIndex: Int,
+    val sampleRate: Int,
+    val audioDataBase64: String,
+    val isLast: Boolean,
+    val durationMs: Long,
+    val micLevel: Float
+  ) : ProtocolMessage {
+    override val type: String = TYPE_VOICE_AUDIO_CHUNK
+  }
+
+  data class VoiceRecordingAck(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val questionId: String,
+    val recordingId: String,
+    val savedFilePath: String? = null,
+    val status: String = STATUS_SAVED
+  ) : ProtocolMessage {
+    override val type: String = TYPE_VOICE_RECORDING_ACK
+  }
+
   data class Ping(
     override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
     override val sessionId: String,
@@ -300,6 +385,11 @@ sealed interface ProtocolMessage {
     const val TYPE_DRAWING_CANVAS_ACTION = "DRAWING_CANVAS_ACTION"
     const val TYPE_DRAWING_FINISH = "DRAWING_FINISH"
     const val TYPE_DRAWING_FINISH_ACK = "DRAWING_FINISH_ACK"
+    const val TYPE_SHOW_VOICE_PROMPT = "SHOW_VOICE_PROMPT"
+    const val TYPE_VOICE_STATUS_UPDATE = "VOICE_STATUS_UPDATE"
+    const val TYPE_VOICE_STOP_AND_GRADE = "VOICE_STOP_AND_GRADE"
+    const val TYPE_VOICE_AUDIO_CHUNK = "VOICE_AUDIO_CHUNK"
+    const val TYPE_VOICE_RECORDING_ACK = "VOICE_RECORDING_ACK"
     const val TYPE_PING = "PING"
     const val TYPE_PONG = "PONG"
     const val TYPE_ERROR = "ERROR"
@@ -456,6 +546,7 @@ object ProtocolCodec {
           )
         else ->
           DrawingProtocolCodec.toEnvelope(message)
+            ?: VoiceProtocolCodec.toEnvelope(message)
             ?: error("Unsupported protocol message: ${message::class.simpleName}")
       }
     return adapter.toJson(envelope)
@@ -499,6 +590,7 @@ object ProtocolCodec {
       ProtocolMessage.TYPE_ERROR -> decodeError(env)
       else ->
         DrawingProtocolCodec.decode(type, env)
+          ?: VoiceProtocolCodec.decode(type, env)
           ?: DecodeResult.Failure("UNKNOWN_TYPE", "Unknown message type: $type")
     }
   }

@@ -9,11 +9,13 @@ import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.ControllerVoiceTelemetry
 import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DiscoveredDevice
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
 import com.example.p2p.model.DisplayedQuestionCommand
@@ -25,6 +27,7 @@ import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
 import com.example.p2p.model.TransportMode
+import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.transport.ConnectionTarget
 import com.example.p2p.wired.EthernetPeer
 import com.example.p2p.wired.WiredConnectionState
@@ -52,6 +55,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val submittedAnswer: StateFlow<SubmittedAnswerState?> = session.submittedAnswer
   val drawingTelemetry: StateFlow<ControllerDrawingTelemetry> = session.drawingTelemetry
   val displayDrawingState: StateFlow<DisplayDrawingState> = session.displayDrawingState
+  val voiceTelemetry: StateFlow<ControllerVoiceTelemetry> = session.voiceTelemetry
+  val displayVoiceState: StateFlow<DisplayVoiceState> = session.displayVoiceState
   val displayContentMode: StateFlow<DisplayContentMode> = session.displayContentMode
   val logs: StateFlow<List<LogEntry>> = session.logs
 
@@ -65,6 +70,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val wiredSubmittedAnswer: StateFlow<SubmittedAnswerState?> = wiredSession.submittedAnswer
   val wiredDrawingTelemetry: StateFlow<ControllerDrawingTelemetry> = wiredSession.drawingTelemetry
   val wiredDisplayDrawingState: StateFlow<DisplayDrawingState> = wiredSession.displayDrawingState
+  val wiredVoiceTelemetry: StateFlow<ControllerVoiceTelemetry> = wiredSession.voiceTelemetry
+  val wiredDisplayVoiceState: StateFlow<DisplayVoiceState> = wiredSession.displayVoiceState
   val wiredDisplayContentMode: StateFlow<DisplayContentMode> = wiredSession.displayContentMode
   val wiredLogs: StateFlow<List<LogEntry>> = wiredSession.logs
 
@@ -89,6 +96,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun refreshSystemStatus() {
     val info = session.refreshSupport()
+    session.refreshVoiceMicPermission()
+    wiredSession.refreshVoiceMicPermission()
     val state = session.connectionState.value
     if (_selectedMode.value == TransportMode.WIFI_DIRECT &&
       state.role == DeviceRole.DISPLAY &&
@@ -253,6 +262,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     session.clearSavedDrawings()
   }
 
+  fun sendShowVoicePrompt(question: VoiceQuestion) {
+    session.sendShowVoicePrompt(question)
+  }
+
+  fun gradeAndStopVoiceRecording(isCorrect: Boolean) {
+    session.gradeAndStopVoiceRecording(isCorrect)
+  }
+
+  fun togglePlayVoiceRecording(recordingId: String) {
+    session.togglePlayVoiceRecording(recordingId)
+  }
+
+  fun clearVoiceRecords() {
+    session.clearVoiceRecords()
+  }
+
+  fun onVoiceMicPermissionUpdated() {
+    session.refreshVoiceMicPermission()
+    session.retryVoiceRecordingAfterPermission()
+  }
+
   fun clearLogs() {
     session.clearLogs()
   }
@@ -390,6 +420,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun clearWiredSavedDrawings() {
     wiredSession.clearSavedDrawings()
+  }
+
+  fun sendWiredVoicePrompt(question: VoiceQuestion) {
+    wiredSession.sendShowVoicePrompt(question)
+  }
+
+  fun gradeAndStopWiredVoiceRecording(isCorrect: Boolean) {
+    wiredSession.gradeAndStopVoiceRecording(isCorrect)
+  }
+
+  fun togglePlayWiredVoiceRecording(recordingId: String) {
+    wiredSession.togglePlayVoiceRecording(recordingId)
+  }
+
+  fun clearWiredVoiceRecords() {
+    wiredSession.clearVoiceRecords()
+  }
+
+  fun onWiredVoiceMicPermissionUpdated() {
+    wiredSession.refreshVoiceMicPermission()
+    wiredSession.retryVoiceRecordingAfterPermission()
   }
 
   fun clearWiredLogs() {
