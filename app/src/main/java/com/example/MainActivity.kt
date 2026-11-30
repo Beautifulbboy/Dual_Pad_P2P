@@ -45,12 +45,24 @@ class MainActivity : ComponentActivity() {
         val peers by viewModel.discoveredPeers.collectAsStateWithLifecycle()
         val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
         val displayedCommand by viewModel.displayedCommand.collectAsStateWithLifecycle()
+        val questionTelemetry by viewModel.questionTelemetry.collectAsStateWithLifecycle()
+        val displayedQuestion by viewModel.displayedQuestion.collectAsStateWithLifecycle()
+        val submittedAnswer by viewModel.submittedAnswer.collectAsStateWithLifecycle()
+        val drawingTelemetry by viewModel.drawingTelemetry.collectAsStateWithLifecycle()
+        val displayDrawingState by viewModel.displayDrawingState.collectAsStateWithLifecycle()
+        val displayContentMode by viewModel.displayContentMode.collectAsStateWithLifecycle()
         val logs by viewModel.logs.collectAsStateWithLifecycle()
 
         val wiredState by viewModel.wiredState.collectAsStateWithLifecycle()
         val ethernetPeers by viewModel.ethernetPeers.collectAsStateWithLifecycle()
         val wiredTelemetry by viewModel.wiredTelemetry.collectAsStateWithLifecycle()
         val wiredDisplayedCommand by viewModel.wiredDisplayedCommand.collectAsStateWithLifecycle()
+        val wiredQuestionTelemetry by viewModel.wiredQuestionTelemetry.collectAsStateWithLifecycle()
+        val wiredDisplayedQuestion by viewModel.wiredDisplayedQuestion.collectAsStateWithLifecycle()
+        val wiredSubmittedAnswer by viewModel.wiredSubmittedAnswer.collectAsStateWithLifecycle()
+        val wiredDrawingTelemetry by viewModel.wiredDrawingTelemetry.collectAsStateWithLifecycle()
+        val wiredDisplayDrawingState by viewModel.wiredDisplayDrawingState.collectAsStateWithLifecycle()
+        val wiredDisplayContentMode by viewModel.wiredDisplayContentMode.collectAsStateWithLifecycle()
         val wiredLogs by viewModel.wiredLogs.collectAsStateWithLifecycle()
 
         val permissionLauncher =
@@ -114,6 +126,8 @@ class MainActivity : ComponentActivity() {
                   supportInfo = supportInfo,
                   peers = peers,
                   telemetry = telemetry,
+                  questionTelemetry = questionTelemetry,
+                  drawingTelemetry = drawingTelemetry,
                   logs = logs,
                   onBack = viewModel::exitRole,
                   onStartDnsSdDiscovery = viewModel::startDnsSdDiscovery,
@@ -125,6 +139,11 @@ class MainActivity : ComponentActivity() {
                   onReconnect = viewModel::reconnectController,
                   onResetP2p = viewModel::resetP2pState,
                   onSendImage = viewModel::sendShowImage,
+                  onSendQuestion = viewModel::sendShowQuestion,
+                  onResetQuestionAnswer = viewModel::resetCurrentQuestionAnswer,
+                  onClearAnswerRecords = viewModel::clearAnswerRecords,
+                  onSendDrawing = viewModel::sendShowDrawing,
+                  onClearSavedDrawings = viewModel::clearSavedDrawings,
                   onClearLogs = viewModel::clearLogs,
                   onRequestPermissions = requestP2pPermissions,
                   onOpenWifiSettings = openWifiSettings,
@@ -137,11 +156,27 @@ class MainActivity : ComponentActivity() {
                   connectionState = connectionState,
                   supportInfo = supportInfo,
                   displayedCommand = displayedCommand,
+                  displayedQuestion = displayedQuestion,
+                  submittedAnswer = submittedAnswer,
+                  displayDrawingState = displayDrawingState,
+                  displayContentMode = displayContentMode,
                   logs = logs,
                   onExit = viewModel::exitRole,
                   onDisconnect = viewModel::disconnect,
                   onRestartWaiting = viewModel::restartDisplayWaiting,
                   onImageRendered = viewModel::confirmImageDisplayed,
+                  onQuestionRendered = viewModel::confirmQuestionDisplayed,
+                  onSubmitAnswerOptions = viewModel::submitAnswers,
+                  onRetrySubmitAnswer = viewModel::retrySubmitAnswer,
+                  onDrawingRendered = viewModel::confirmDrawingDisplayed,
+                  onStartDrawingStroke = viewModel::startDrawingStroke,
+                  onAppendDrawingPoints = viewModel::appendDrawingPoints,
+                  onEndDrawingStroke = viewModel::endDrawingStroke,
+                  onUndoDrawing = viewModel::undoDrawingStroke,
+                  onClearDrawing = viewModel::clearDrawingCanvas,
+                  onToggleDrawingStylusOnly = viewModel::setDrawingStylusOnly,
+                  onRejectedDrawingTouch = viewModel::recordRejectedDrawingTouch,
+                  onRetrySubmitDrawingFinish = viewModel::retrySubmitDrawingFinish,
                   onClearLogs = viewModel::clearLogs,
                   onRequestPermissions = requestP2pPermissions,
                   onOpenWifiSettings = openWifiSettings,
@@ -182,6 +217,8 @@ class MainActivity : ComponentActivity() {
                   wiredState = wiredState,
                   ethernetPeers = ethernetPeers,
                   telemetry = wiredTelemetry,
+                  questionTelemetry = wiredQuestionTelemetry,
+                  drawingTelemetry = wiredDrawingTelemetry,
                   logs = wiredLogs,
                   onBack = viewModel::exitRole,
                   onRefreshEthernetLink = viewModel::refreshEthernetLink,
@@ -194,6 +231,11 @@ class MainActivity : ComponentActivity() {
                   onRetry = viewModel::retryWired,
                   onDisconnect = viewModel::disconnectWired,
                   onSendImage = viewModel::sendWiredImage,
+                  onSendQuestion = viewModel::sendWiredQuestion,
+                  onResetQuestionAnswer = viewModel::resetWiredQuestionAnswer,
+                  onClearAnswerRecords = viewModel::clearWiredAnswerRecords,
+                  onSendDrawing = viewModel::sendWiredDrawing,
+                  onClearSavedDrawings = viewModel::clearWiredSavedDrawings,
                   onClearLogs = viewModel::clearWiredLogs
                 )
               }
@@ -201,6 +243,10 @@ class MainActivity : ComponentActivity() {
                 WiredDisplayScreen(
                   wiredState = wiredState,
                   displayedCommand = wiredDisplayedCommand,
+                  displayedQuestion = wiredDisplayedQuestion,
+                  submittedAnswer = wiredSubmittedAnswer,
+                  displayDrawingState = wiredDisplayDrawingState,
+                  displayContentMode = wiredDisplayContentMode,
                   logs = wiredLogs,
                   onExit = viewModel::exitRole,
                   onRetry = viewModel::retryWired,
@@ -210,6 +256,18 @@ class MainActivity : ComponentActivity() {
                   onConnectUsbHost = viewModel::connectUsbHost,
                   onOpenUsbAccessory = viewModel::openUsbAccessory,
                   onImageRendered = viewModel::confirmWiredImageDisplayed,
+                  onQuestionRendered = viewModel::confirmWiredQuestionDisplayed,
+                  onSubmitAnswerOptions = viewModel::submitWiredAnswers,
+                  onRetrySubmitAnswer = viewModel::retryWiredSubmitAnswer,
+                  onDrawingRendered = viewModel::confirmWiredDrawingDisplayed,
+                  onStartDrawingStroke = viewModel::startWiredDrawingStroke,
+                  onAppendDrawingPoints = viewModel::appendWiredDrawingPoints,
+                  onEndDrawingStroke = viewModel::endWiredDrawingStroke,
+                  onUndoDrawing = viewModel::undoWiredDrawingStroke,
+                  onClearDrawing = viewModel::clearWiredDrawingCanvas,
+                  onToggleDrawingStylusOnly = viewModel::setWiredDrawingStylusOnly,
+                  onRejectedDrawingTouch = viewModel::recordRejectedWiredDrawingTouch,
+                  onRetrySubmitDrawingFinish = viewModel::retrySubmitWiredDrawingFinish,
                   onClearLogs = viewModel::clearWiredLogs
                 )
               }

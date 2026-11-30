@@ -5,15 +5,26 @@ import android.os.Build
 import com.example.p2p.model.AckStatus
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.ControllerDrawingTelemetry
+import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DiscoveredDevice
+import com.example.p2p.model.DisplayContentMode
+import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
+import com.example.p2p.model.DisplayedQuestionCommand
+import com.example.p2p.model.DrawingPoint
+import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.GroupNetworkInfo
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogCategory
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.P2pEvent
+import com.example.p2p.model.QuestionOption
+import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
 import com.example.p2p.protocol.DecodeResult
 import com.example.p2p.protocol.HandshakeValidation
@@ -92,6 +103,18 @@ class DemoSession(
   private var discoveryManager: P2pDiscoveryManager? = null
   private val transport = SocketTransport(scope, this)
   private val sequenceGuard = SessionSequenceGuard()
+  private val questionHelper = QuestionSessionHelper(scope)
+  private val drawingHelper = DrawingSessionHelper(scope, appContext)
+  private val _displayContentMode = MutableStateFlow(DisplayContentMode.NONE)
+
+  val questionTelemetry: StateFlow<ControllerQuestionTelemetry> = questionHelper.questionTelemetry
+  val displayedQuestion: StateFlow<DisplayedQuestionCommand?> = questionHelper.displayedQuestion
+  val submittedAnswer: StateFlow<SubmittedAnswerState?> = questionHelper.submittedAnswer
+  val drawingTelemetry: StateFlow<ControllerDrawingTelemetry> = drawingHelper.drawingTelemetry
+  val displayDrawingState: StateFlow<DisplayDrawingState> = drawingHelper.displayState
+  val displayContentMode: StateFlow<DisplayContentMode> = _displayContentMode.asStateFlow()
+
+  @Volatile private var lastPushedContentMode: DisplayContentMode = DisplayContentMode.NONE
 
   @Volatile private var p2pEnabledFlag: Boolean? = null
   @Volatile private var initialized = false
@@ -173,6 +196,10 @@ class DemoSession(
     currentSeqCounter = 0L
     _telemetry.value = ControllerTelemetry()
     _displayedCommand.value = null
+    lastPushedContentMode = DisplayContentMode.NONE
+    _displayContentMode.value = DisplayContentMode.NONE
+    questionHelper.resetAll(preserveDisplayContent = false)
+    drawingHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.IDLE,
@@ -201,6 +228,11 @@ class DemoSession(
     sequenceGuard.reset()
     ackedMessageIds.clear()
     _telemetry.value = ControllerTelemetry()
+    _displayedCommand.value = null
+    lastPushedContentMode = DisplayContentMode.NONE
+    _displayContentMode.value = DisplayContentMode.NONE
+    questionHelper.resetAll(preserveDisplayContent = false)
+    drawingHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.WAITING,
@@ -220,6 +252,10 @@ class DemoSession(
     manualDisconnectInProgress = true
     _displayedCommand.value = null
     _discoveredPeers.value = emptyList()
+    lastPushedContentMode = DisplayContentMode.NONE
+    _displayContentMode.value = DisplayContentMode.NONE
+    questionHelper.resetAll(preserveDisplayContent = false)
+    drawingHelper.resetAll(preserveDisplayContent = false)
     updateConnectionState {
       it.copy(
         phase = ConnectionPhase.IDLE,
@@ -476,7 +512,11 @@ class DemoSession(
       _displayedCommand.value = null
       sequenceGuard.reset()
       ackedMessageIds.clear()
+      lastPushedContentMode = DisplayContentMode.NONE
+      _displayContentMode.value = DisplayContentMode.NONE
     }
+    questionHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
+    drawingHelper.resetAll(preserveDisplayContent = preserveDisplayImage)
     val nextPhase =
       if (_connectionState.value.role != null) ConnectionPhase.DISCONNECTED else ConnectionPhase.IDLE
     updateConnectionState {
@@ -505,6 +545,10 @@ class DemoSession(
   }
 
   private fun sendShowImageInternal(imageId: ImageId, attempt: Int) {
+    if (attempt == 0) {
+      lastPushedContentMode = DisplayContentMode.IMAGE
+      questionHelper.markImagePushed()
+    }
     val seq = ++currentSeqCounter
     val messageId = UUID.randomUUID().toString()
     val nowMs = System.currentTimeMillis()
@@ -589,6 +633,163 @@ class DemoSession(
         "Sent ACK(image=${command.imageId}, seq=${command.seq}, status=displayed, ok=$sent)"
       )
     }
+  }
+
+  fun sendShowQuestion(question: DemoQuestion) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.phase != ConnectionPhase.READY) {
+      appendLog(LogCategory.ERR, "Ignored sendShowQuestion(${question.questionId}): not in READY controller state")
+      return
+    }
+    lastPushedContentMode = DisplayContentMode.QUESTION
+    questionHelper.sendShowQuestion(
+      question = question,
+      nextSeq = { ++currentSeqCounter },
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun confirmQuestionDisplayed(command: DisplayedQuestionCommand) {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    questionHelper.confirmQuestionRendered(
+      command = command,
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun submitAnswer(option: QuestionOption) {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    questionHelper.submitAnswer(
+      option = option,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun submitAnswers(options: List<QuestionOption>) {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    questionHelper.submitSelectedOptions(
+      options = options,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun resetCurrentQuestionAnswer() {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.phase != ConnectionPhase.READY) {
+      appendLog(LogCategory.ERR, "Ignored resetCurrentQuestionAnswer: not in READY controller state")
+      return
+    }
+    questionHelper.resetCurrentQuestionAnswer(
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun retrySubmitAnswer() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    questionHelper.retrySubmitAnswer(
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun clearAnswerRecords() {
+    questionHelper.clearRecords()
+  }
+
+  fun sendShowDrawing(question: DrawingQuestion) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.phase != ConnectionPhase.READY) {
+      appendLog(LogCategory.ERR, "Ignored sendShowDrawing(${question.questionId}): not in READY controller state")
+      return
+    }
+    lastPushedContentMode = DisplayContentMode.DRAWING
+    drawingHelper.sendShowDrawing(
+      question = question,
+      nextSeq = { ++currentSeqCounter },
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun confirmDrawingDisplayed(command: DisplayedDrawingCommand) {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    drawingHelper.confirmDrawingRendered(
+      command = command,
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun startDrawingStroke(
+    point: DrawingPoint,
+    colorHex: String,
+    strokeWidthNorm: Float,
+    pointerType: String
+  ): Long? = drawingHelper.startNewStroke(point, colorHex, strokeWidthNorm, pointerType)
+
+  fun appendDrawingPoints(strokeId: Long, points: List<DrawingPoint>) {
+    drawingHelper.appendStrokePoints(strokeId, points)
+  }
+
+  fun endDrawingStroke(strokeId: Long) {
+    drawingHelper.endStroke(strokeId)
+  }
+
+  fun undoDrawingStroke() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    drawingHelper.undoLastStroke(
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun clearDrawingCanvas() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    drawingHelper.clearDisplayCanvas(
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun setDrawingStylusOnly(stylusOnly: Boolean) {
+    drawingHelper.setDisplayStylusOnly(stylusOnly)
+  }
+
+  fun recordRejectedDrawingTouch() {
+    drawingHelper.recordRejectedTouch()
+  }
+
+  fun retrySubmitDrawingFinish() {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    drawingHelper.retrySubmitFinishIfPending(
+      isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+      sendLine = transport::sendRawLine,
+      onLog = ::appendLog
+    )
+  }
+
+  fun clearSavedDrawings() {
+    drawingHelper.clearSavedDrawings()
   }
 
   // ---- P2pConnectionCallbacks ----
@@ -790,6 +991,96 @@ class DemoSession(
       is ProtocolMessage.Hello -> handleHello(msg)
       is ProtocolMessage.ShowImage -> handleShowImage(msg)
       is ProtocolMessage.Ack -> handleAck(msg)
+      is ProtocolMessage.ShowQuestion -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts SHOW_QUESTION")
+          return
+        }
+        val prevMsgId = questionHelper.displayedQuestion.value?.messageId
+        questionHelper.handleShowQuestion(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+        if (questionHelper.displayedQuestion.value?.messageId != prevMsgId) {
+          _displayContentMode.value = DisplayContentMode.QUESTION
+        }
+      }
+      is ProtocolMessage.QuestionDisplayed -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        questionHelper.handleQuestionDisplayed(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.SubmitAnswer -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        questionHelper.handleSubmitAnswer(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.AnswerAck -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) return
+        questionHelper.handleAnswerAck(msg = msg, onLog = ::appendLog)
+      }
+      is ProtocolMessage.ResetQuestionAnswer -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts RESET_QUESTION_ANSWER")
+          return
+        }
+        questionHelper.handleResetQuestionAnswer(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.ShowDrawing -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts SHOW_DRAWING")
+          return
+        }
+        drawingHelper.handleShowDrawing(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = transport::sendRawLine,
+          onAccepted = { _displayContentMode.value = DisplayContentMode.DRAWING },
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.DrawingDisplayed -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        drawingHelper.handleDrawingDisplayed(msg, activeControllerSessionId, ::appendLog)
+      }
+      is ProtocolMessage.DrawingStrokeDelta -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        drawingHelper.handleStrokeDelta(msg, activeControllerSessionId)
+      }
+      is ProtocolMessage.DrawingCanvasAction -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        drawingHelper.handleCanvasAction(msg, activeControllerSessionId, ::appendLog)
+      }
+      is ProtocolMessage.DrawingFinish -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        drawingHelper.handleDrawingFinish(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          sendLine = transport::sendRawLine,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.DrawingFinishAck -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) return
+        drawingHelper.handleDrawingFinishAck(msg, ::appendLog)
+      }
       is ProtocolMessage.Ping -> handlePing(msg)
       is ProtocolMessage.Pong -> {
         // Keep-alive activity already updated in SocketTransport
@@ -851,16 +1142,43 @@ class DemoSession(
           "Handshake READY with $peerLabel (${validation.peerRole.wireValue}) session=${validation.resolvedSessionId.take(8)}"
         )
 
-        // Controller immediately syncs latest valid target image upon reconnect/ready
+        // Controller immediately syncs latest valid target (question, drawing, or image) upon reconnect/ready
         if (localRole == DeviceRole.CONTROLLER) {
+          val pendingQuestion = questionHelper.questionToResyncOnReconnect()
+          val pendingDrawing = drawingHelper.drawingToResyncOnReconnect()
           val pendingTarget = _telemetry.value.targetImageId
-          if (pendingTarget != null) {
-            appendLog(
-              LogCategory.SESSION,
-              "Syncing latest target image=$pendingTarget after reconnect"
-            )
-            sendShowImageInternal(pendingTarget, attempt = 0)
+          when (lastPushedContentMode) {
+            DisplayContentMode.QUESTION -> {
+              if (pendingQuestion != null) {
+                appendLog(LogCategory.SESSION, "Syncing latest active question=${pendingQuestion.questionId} after reconnect")
+                sendShowQuestion(pendingQuestion)
+              }
+            }
+            DisplayContentMode.DRAWING -> {
+              if (pendingDrawing != null) {
+                appendLog(LogCategory.SESSION, "Syncing active drawing=${pendingDrawing.questionId} after reconnect")
+                sendShowDrawing(pendingDrawing)
+              }
+            }
+            DisplayContentMode.IMAGE -> {
+              if (pendingTarget != null) {
+                appendLog(LogCategory.SESSION, "Syncing latest target image=$pendingTarget after reconnect")
+                sendShowImageInternal(pendingTarget, attempt = 0)
+              }
+            }
+            DisplayContentMode.NONE -> Unit
           }
+        } else if (localRole == DeviceRole.DISPLAY) {
+          questionHelper.retrySubmitAnswer(
+            isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+            sendLine = transport::sendRawLine,
+            onLog = ::appendLog
+          )
+          drawingHelper.retrySubmitFinishIfPending(
+            isConnected = { _connectionState.value.phase == ConnectionPhase.READY },
+            sendLine = transport::sendRawLine,
+            onLog = ::appendLog
+          )
         }
       }
     }
@@ -885,6 +1203,8 @@ class DemoSession(
           LogCategory.PROTO,
           "Accepted SHOW_IMAGE image=${check.imageId} seq=${check.seq} -> rendering UI"
         )
+        questionHelper.markImageAccepted()
+        _displayContentMode.value = DisplayContentMode.IMAGE
         _displayedCommand.value = cmd
         emitEvent(P2pEvent.ImageCommandApplied(cmd))
       }
@@ -996,6 +1316,8 @@ class DemoSession(
     handshakeCompleted = false
     activeServerBindIp = null
     ackTimeoutJob?.cancel()
+    questionHelper.cancelTimers()
+    drawingHelper.cancelTimers()
 
     if (manualDisconnectInProgress || _connectionState.value.role == null) return
 

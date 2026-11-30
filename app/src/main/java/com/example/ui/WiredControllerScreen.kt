@@ -56,7 +56,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.p2p.model.ControllerDrawingTelemetry
+import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.DemoQuestion
+import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.TransportMode
@@ -83,6 +87,8 @@ fun WiredControllerScreen(
   wiredState: WiredConnectionState,
   ethernetPeers: List<EthernetPeer>,
   telemetry: ControllerTelemetry,
+  questionTelemetry: ControllerQuestionTelemetry,
+  drawingTelemetry: ControllerDrawingTelemetry,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onRefreshEthernetLink: () -> Unit,
@@ -95,12 +101,18 @@ fun WiredControllerScreen(
   onRetry: () -> Unit,
   onDisconnect: () -> Unit,
   onSendImage: (ImageId) -> Unit,
+  onSendQuestion: (DemoQuestion) -> Unit,
+  onResetQuestionAnswer: () -> Unit,
+  onClearAnswerRecords: () -> Unit,
+  onSendDrawing: (DrawingQuestion) -> Unit,
+  onClearSavedDrawings: () -> Unit,
   onClearLogs: () -> Unit
 ) {
   BackHandler { onBack() }
   KeepScreenOnEffect()
 
   var logsExpanded by rememberSaveable { mutableStateOf(true) }
+  var controlTab by rememberSaveable { mutableStateOf(0) }
 
   Scaffold(
     containerColor = LabBackground,
@@ -174,15 +186,40 @@ fun WiredControllerScreen(
               modifier = Modifier.weight(0.95f).fillMaxHeight().verticalScroll(rememberScrollState()),
               verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-              SharedStimulusControlPanel(
-                isReady = wiredState.state == UnifiedTransportState.CONNECTED,
-                telemetry = telemetry,
-                onSendImage = onSendImage
+              ControllerInteractionTabs(
+                selectedTab = controlTab,
+                onSelectTab = { controlTab = it }
               )
-              SharedTelemetrySummaryCard(
-                sessionId = wiredState.sessionId,
-                telemetry = telemetry
-              )
+              when (controlTab) {
+                0 -> {
+                  SharedQuestionControlPanel(
+                    isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                    questionTelemetry = questionTelemetry,
+                    onSendQuestion = onSendQuestion,
+                    onResetQuestionAnswer = onResetQuestionAnswer,
+                    onClearRecords = onClearAnswerRecords
+                  )
+                }
+                1 -> {
+                  SharedDrawingControlPanel(
+                    isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                    drawingTelemetry = drawingTelemetry,
+                    onSendDrawing = onSendDrawing,
+                    onClearSavedDrawings = onClearSavedDrawings
+                  )
+                }
+                else -> {
+                  SharedStimulusControlPanel(
+                    isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                    telemetry = telemetry,
+                    onSendImage = onSendImage
+                  )
+                  SharedTelemetrySummaryCard(
+                    sessionId = wiredState.sessionId,
+                    telemetry = telemetry
+                  )
+                }
+              }
             }
           }
         } else {
@@ -190,15 +227,40 @@ fun WiredControllerScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            SharedStimulusControlPanel(
-              isReady = wiredState.state == UnifiedTransportState.CONNECTED,
-              telemetry = telemetry,
-              onSendImage = onSendImage
+            ControllerInteractionTabs(
+              selectedTab = controlTab,
+              onSelectTab = { controlTab = it }
             )
-            SharedTelemetrySummaryCard(
-              sessionId = wiredState.sessionId,
-              telemetry = telemetry
-            )
+            when (controlTab) {
+              0 -> {
+                SharedQuestionControlPanel(
+                  isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                  questionTelemetry = questionTelemetry,
+                  onSendQuestion = onSendQuestion,
+                  onResetQuestionAnswer = onResetQuestionAnswer,
+                  onClearRecords = onClearAnswerRecords
+                )
+              }
+              1 -> {
+                SharedDrawingControlPanel(
+                  isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                  drawingTelemetry = drawingTelemetry,
+                  onSendDrawing = onSendDrawing,
+                  onClearSavedDrawings = onClearSavedDrawings
+                )
+              }
+              else -> {
+                SharedStimulusControlPanel(
+                  isReady = wiredState.state == UnifiedTransportState.CONNECTED,
+                  telemetry = telemetry,
+                  onSendImage = onSendImage
+                )
+                SharedTelemetrySummaryCard(
+                  sessionId = wiredState.sessionId,
+                  telemetry = telemetry
+                )
+              }
+            }
             if (wiredState.mode == TransportMode.ETHERNET) {
               EthernetControllerPanel(
                 wiredState = wiredState,

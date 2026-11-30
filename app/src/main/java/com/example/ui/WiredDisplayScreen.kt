@@ -52,8 +52,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.p2p.model.DisplayContentMode
+import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
+import com.example.p2p.model.DisplayedQuestionCommand
+import com.example.p2p.model.DrawingPoint
 import com.example.p2p.model.LogEntry
+import com.example.p2p.model.QuestionOption
+import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.TransportMode
 import com.example.p2p.wired.UnifiedTransportState
 import com.example.p2p.wired.WiredConnectionState
@@ -70,6 +77,10 @@ import com.example.ui.theme.LabTextSecondary
 fun WiredDisplayScreen(
   wiredState: WiredConnectionState,
   displayedCommand: DisplayedImageCommand?,
+  displayedQuestion: DisplayedQuestionCommand?,
+  submittedAnswer: SubmittedAnswerState?,
+  displayDrawingState: DisplayDrawingState,
+  displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
   onRetry: () -> Unit,
@@ -79,6 +90,18 @@ fun WiredDisplayScreen(
   onConnectUsbHost: (String) -> Unit,
   onOpenUsbAccessory: (String) -> Unit,
   onImageRendered: (DisplayedImageCommand) -> Unit,
+  onQuestionRendered: (DisplayedQuestionCommand) -> Unit,
+  onSubmitAnswerOptions: (List<QuestionOption>) -> Unit,
+  onRetrySubmitAnswer: () -> Unit,
+  onDrawingRendered: (DisplayedDrawingCommand) -> Unit,
+  onStartDrawingStroke: (DrawingPoint, String, Float, String) -> Long?,
+  onAppendDrawingPoints: (Long, List<DrawingPoint>) -> Unit,
+  onEndDrawingStroke: (Long) -> Unit,
+  onUndoDrawing: () -> Unit,
+  onClearDrawing: () -> Unit,
+  onToggleDrawingStylusOnly: (Boolean) -> Unit,
+  onRejectedDrawingTouch: () -> Unit,
+  onRetrySubmitDrawingFinish: () -> Unit,
   onClearLogs: () -> Unit
 ) {
   BackHandler { onExit() }
@@ -90,6 +113,18 @@ fun WiredDisplayScreen(
     val cmd = displayedCommand ?: return@LaunchedEffect
     withFrameNanos { }
     onImageRendered(cmd)
+  }
+
+  LaunchedEffect(displayedQuestion?.messageId, displayedQuestion?.resetEpoch) {
+    val qCmd = displayedQuestion ?: return@LaunchedEffect
+    withFrameNanos { }
+    onQuestionRendered(qCmd)
+  }
+
+  LaunchedEffect(displayDrawingState.command?.messageId) {
+    val dCmd = displayDrawingState.command ?: return@LaunchedEffect
+    withFrameNanos { }
+    onDrawingRendered(dCmd)
   }
 
   Scaffold(
@@ -151,7 +186,14 @@ fun WiredDisplayScreen(
                 if (wiredState.mode == TransportMode.ETHERNET) {
                   append(" · NSD: ${wiredState.nsdStatus}")
                 }
-                displayedCommand?.let { append(" · 图片 ${it.imageId.code} #${it.seq}") }
+                when {
+                  displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
+                    append(" · 画图 ${displayDrawingState.command.question.questionId} #${displayDrawingState.command.seq}")
+                  displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
+                    append(" · 题目 ${displayedQuestion.question.questionId} #${displayedQuestion.seq}")
+                  else ->
+                    displayedCommand?.let { append(" · 图片 ${it.imageId.code} #${it.seq}") }
+                }
               }
             Text(
               text = detail,
@@ -193,16 +235,21 @@ fun WiredDisplayScreen(
         }
       }
 
-      // Error / Disconnect warning while retaining last displayed image
+      // Error / Disconnect warning while retaining last displayed content
       if (wiredState.state == UnifiedTransportState.DISCONNECTED ||
         wiredState.state == UnifiedTransportState.ERROR ||
         wiredState.state == UnifiedTransportState.UNSUPPORTED
       ) {
         val bannerText =
-          if (displayedCommand != null) {
-            "有线连接已中断（保留最后显示的图片 ${displayedCommand.imageId.code}）：${wiredState.lastError ?: "请重插网线/USB线并重试"}"
-          } else {
-            "有线连接异常/中断：${wiredState.lastError ?: "请检查链路后重试"}"
+          when {
+            displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
+              "有线连接已中断（保留当前画图题 ${displayDrawingState.command.question.questionId}）：${wiredState.lastError ?: "请重插网线/USB线并重试"}"
+            displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
+              "有线连接已中断（保留当前题目 ${displayedQuestion.question.questionId}）：${wiredState.lastError ?: "请重插网线/USB线并重试"}"
+            displayedCommand != null ->
+              "有线连接已中断（保留最后显示的图片 ${displayedCommand.imageId.code}）：${wiredState.lastError ?: "请重插网线/USB线并重试"}"
+            else ->
+              "有线连接异常/中断：${wiredState.lastError ?: "请检查链路后重试"}"
           }
         WarningBanner(text = bannerText, isError = true)
       }
@@ -226,7 +273,10 @@ fun WiredDisplayScreen(
         }
       }
 
-      // Fullscreen ContentScale.Fit Image Viewport
+      // Central Viewport: Interactive Drawing, Interactive Question OR ContentScale.Fit Image
+      val isInteractiveMode =
+        (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
+          (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null)
       Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -234,11 +284,32 @@ fun WiredDisplayScreen(
             .fillMaxWidth()
             .weight(1f)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.Black)
+            .background(if (isInteractiveMode) LabBackground else Color.Black)
             .border(1.dp, LabOutline, RoundedCornerShape(18.dp))
             .testTag("wired_display_image_viewport")
       ) {
-        if (displayedCommand != null) {
+        if (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) {
+          SharedDisplayDrawingViewport(
+            displayState = displayDrawingState,
+            isConnected = wiredState.state == UnifiedTransportState.CONNECTED,
+            onStartStroke = onStartDrawingStroke,
+            onAppendPoints = onAppendDrawingPoints,
+            onEndStroke = onEndDrawingStroke,
+            onUndo = onUndoDrawing,
+            onClear = onClearDrawing,
+            onToggleStylusOnly = onToggleDrawingStylusOnly,
+            onRejectedTouch = onRejectedDrawingTouch,
+            onRetrySubmitFinish = onRetrySubmitDrawingFinish
+          )
+        } else if (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null) {
+          SharedDisplayQuestionViewport(
+            command = displayedQuestion,
+            submittedAnswer = submittedAnswer,
+            isConnected = wiredState.state == UnifiedTransportState.CONNECTED,
+            onSubmitOptions = onSubmitAnswerOptions,
+            onRetrySubmitAnswer = onRetrySubmitAnswer
+          )
+        } else if (displayedCommand != null) {
           Image(
             painter = painterResource(id = imageDrawableRes(displayedCommand.imageId)),
             contentDescription = "展示图片 ${displayedCommand.imageId.code}",
@@ -273,16 +344,16 @@ fun WiredDisplayScreen(
               )
             }
             Text(
-              text = "等待主控端有线连接与图片指令",
+              text = "等待主控端有线连接与下发指令",
               style = MaterialTheme.typography.headlineMedium,
               color = MaterialTheme.colorScheme.onBackground
             )
             Text(
               text =
                 if (wiredState.mode == TransportMode.ETHERNET) {
-                  "监听本机以太网 IPv4 端口 ${wiredState.targetPort}（已禁用 Wi-Fi 回退），收到指令后自动全屏等比显示"
+                  "监听本机以太网 IPv4 端口 ${wiredState.targetPort}（已禁用 Wi-Fi 回退），支持题目互动与图片同步"
                 } else {
-                  "USB AOA 模式：完成 USB 授权/通道并完成 HELLO 握手后即可实时接收 A/B/C 指令"
+                  "USB AOA 模式：完成 USB 授权/通道并完成 HELLO 握手后即可实时接收题目作答与图片指令"
                 },
               style = MaterialTheme.typography.bodyLarge,
               color = LabTextMuted

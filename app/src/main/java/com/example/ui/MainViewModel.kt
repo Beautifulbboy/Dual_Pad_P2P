@@ -6,12 +6,23 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.p2p.DemoSession
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.ControllerDrawingTelemetry
+import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DiscoveredDevice
+import com.example.p2p.model.DisplayContentMode
+import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
+import com.example.p2p.model.DisplayedQuestionCommand
+import com.example.p2p.model.DrawingPoint
+import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogEntry
+import com.example.p2p.model.QuestionOption
+import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
 import com.example.p2p.model.TransportMode
 import com.example.p2p.transport.ConnectionTarget
@@ -36,6 +47,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val discoveredPeers: StateFlow<List<DiscoveredDevice>> = session.discoveredPeers
   val telemetry: StateFlow<ControllerTelemetry> = session.telemetry
   val displayedCommand: StateFlow<DisplayedImageCommand?> = session.displayedCommand
+  val questionTelemetry: StateFlow<ControllerQuestionTelemetry> = session.questionTelemetry
+  val displayedQuestion: StateFlow<DisplayedQuestionCommand?> = session.displayedQuestion
+  val submittedAnswer: StateFlow<SubmittedAnswerState?> = session.submittedAnswer
+  val drawingTelemetry: StateFlow<ControllerDrawingTelemetry> = session.drawingTelemetry
+  val displayDrawingState: StateFlow<DisplayDrawingState> = session.displayDrawingState
+  val displayContentMode: StateFlow<DisplayContentMode> = session.displayContentMode
   val logs: StateFlow<List<LogEntry>> = session.logs
 
   // Wired state (Ethernet / USB AOA)
@@ -43,6 +60,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val ethernetPeers: StateFlow<List<EthernetPeer>> = wiredSession.ethernetPeers
   val wiredTelemetry: StateFlow<ControllerTelemetry> = wiredSession.telemetry
   val wiredDisplayedCommand: StateFlow<DisplayedImageCommand?> = wiredSession.displayedCommand
+  val wiredQuestionTelemetry: StateFlow<ControllerQuestionTelemetry> = wiredSession.questionTelemetry
+  val wiredDisplayedQuestion: StateFlow<DisplayedQuestionCommand?> = wiredSession.displayedQuestion
+  val wiredSubmittedAnswer: StateFlow<SubmittedAnswerState?> = wiredSession.submittedAnswer
+  val wiredDrawingTelemetry: StateFlow<ControllerDrawingTelemetry> = wiredSession.drawingTelemetry
+  val wiredDisplayDrawingState: StateFlow<DisplayDrawingState> = wiredSession.displayDrawingState
+  val wiredDisplayContentMode: StateFlow<DisplayContentMode> = wiredSession.displayContentMode
   val wiredLogs: StateFlow<List<LogEntry>> = wiredSession.logs
 
   init {
@@ -155,6 +178,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     session.confirmImageDisplayed(command)
   }
 
+  fun sendShowQuestion(question: DemoQuestion) {
+    session.sendShowQuestion(question)
+  }
+
+  fun confirmQuestionDisplayed(command: DisplayedQuestionCommand) {
+    session.confirmQuestionDisplayed(command)
+  }
+
+  fun submitAnswer(option: QuestionOption) {
+    session.submitAnswer(option)
+  }
+
+  fun submitAnswers(options: List<QuestionOption>) {
+    session.submitAnswers(options)
+  }
+
+  fun resetCurrentQuestionAnswer() {
+    session.resetCurrentQuestionAnswer()
+  }
+
+  fun retrySubmitAnswer() {
+    session.retrySubmitAnswer()
+  }
+
+  fun clearAnswerRecords() {
+    session.clearAnswerRecords()
+  }
+
+  fun sendShowDrawing(question: DrawingQuestion) {
+    session.sendShowDrawing(question)
+  }
+
+  fun confirmDrawingDisplayed(command: DisplayedDrawingCommand) {
+    session.confirmDrawingDisplayed(command)
+  }
+
+  fun startDrawingStroke(
+    point: DrawingPoint,
+    colorHex: String,
+    strokeWidthNorm: Float,
+    pointerType: String
+  ): Long? = session.startDrawingStroke(point, colorHex, strokeWidthNorm, pointerType)
+
+  fun appendDrawingPoints(strokeId: Long, points: List<DrawingPoint>) {
+    session.appendDrawingPoints(strokeId, points)
+  }
+
+  fun endDrawingStroke(strokeId: Long) {
+    session.endDrawingStroke(strokeId)
+  }
+
+  fun undoDrawingStroke() {
+    session.undoDrawingStroke()
+  }
+
+  fun clearDrawingCanvas() {
+    session.clearDrawingCanvas()
+  }
+
+  fun setDrawingStylusOnly(stylusOnly: Boolean) {
+    session.setDrawingStylusOnly(stylusOnly)
+  }
+
+  fun recordRejectedDrawingTouch() {
+    session.recordRejectedDrawingTouch()
+  }
+
+  fun retrySubmitDrawingFinish() {
+    session.retrySubmitDrawingFinish()
+  }
+
+  fun clearSavedDrawings() {
+    session.clearSavedDrawings()
+  }
+
   fun clearLogs() {
     session.clearLogs()
   }
@@ -217,6 +315,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun confirmWiredImageDisplayed(command: DisplayedImageCommand) {
     wiredSession.confirmImageDisplayed(command)
+  }
+
+  fun sendWiredQuestion(question: DemoQuestion) {
+    wiredSession.sendShowQuestion(question)
+  }
+
+  fun confirmWiredQuestionDisplayed(command: DisplayedQuestionCommand) {
+    wiredSession.confirmQuestionDisplayed(command)
+  }
+
+  fun submitWiredAnswer(option: QuestionOption) {
+    wiredSession.submitAnswer(option)
+  }
+
+  fun submitWiredAnswers(options: List<QuestionOption>) {
+    wiredSession.submitAnswers(options)
+  }
+
+  fun resetWiredQuestionAnswer() {
+    wiredSession.resetCurrentQuestionAnswer()
+  }
+
+  fun retryWiredSubmitAnswer() {
+    wiredSession.retrySubmitAnswer()
+  }
+
+  fun clearWiredAnswerRecords() {
+    wiredSession.clearAnswerRecords()
+  }
+
+  fun sendWiredDrawing(question: DrawingQuestion) {
+    wiredSession.sendShowDrawing(question)
+  }
+
+  fun confirmWiredDrawingDisplayed(command: DisplayedDrawingCommand) {
+    wiredSession.confirmDrawingDisplayed(command)
+  }
+
+  fun startWiredDrawingStroke(
+    point: DrawingPoint,
+    colorHex: String,
+    strokeWidthNorm: Float,
+    pointerType: String
+  ): Long? = wiredSession.startDrawingStroke(point, colorHex, strokeWidthNorm, pointerType)
+
+  fun appendWiredDrawingPoints(strokeId: Long, points: List<DrawingPoint>) {
+    wiredSession.appendDrawingPoints(strokeId, points)
+  }
+
+  fun endWiredDrawingStroke(strokeId: Long) {
+    wiredSession.endDrawingStroke(strokeId)
+  }
+
+  fun undoWiredDrawingStroke() {
+    wiredSession.undoDrawingStroke()
+  }
+
+  fun clearWiredDrawingCanvas() {
+    wiredSession.clearDrawingCanvas()
+  }
+
+  fun setWiredDrawingStylusOnly(stylusOnly: Boolean) {
+    wiredSession.setDrawingStylusOnly(stylusOnly)
+  }
+
+  fun recordRejectedWiredDrawingTouch() {
+    wiredSession.recordRejectedDrawingTouch()
+  }
+
+  fun retrySubmitWiredDrawingFinish() {
+    wiredSession.retrySubmitDrawingFinish()
+  }
+
+  fun clearWiredSavedDrawings() {
+    wiredSession.clearSavedDrawings()
   }
 
   fun clearWiredLogs() {

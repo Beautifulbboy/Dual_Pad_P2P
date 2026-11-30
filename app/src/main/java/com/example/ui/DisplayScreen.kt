@@ -49,8 +49,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.DisplayContentMode
+import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayedDrawingCommand
 import com.example.p2p.model.DisplayedImageCommand
+import com.example.p2p.model.DisplayedQuestionCommand
+import com.example.p2p.model.DrawingPoint
 import com.example.p2p.model.LogEntry
+import com.example.p2p.model.QuestionOption
+import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
 import com.example.ui.theme.LabBackground
 import com.example.ui.theme.LabCyan
@@ -65,11 +72,27 @@ fun DisplayScreen(
   connectionState: ConnectionState,
   supportInfo: SupportInfo,
   displayedCommand: DisplayedImageCommand?,
+  displayedQuestion: DisplayedQuestionCommand?,
+  submittedAnswer: SubmittedAnswerState?,
+  displayDrawingState: DisplayDrawingState,
+  displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
   onDisconnect: () -> Unit,
   onRestartWaiting: () -> Unit,
   onImageRendered: (DisplayedImageCommand) -> Unit,
+  onQuestionRendered: (DisplayedQuestionCommand) -> Unit,
+  onSubmitAnswerOptions: (List<QuestionOption>) -> Unit,
+  onRetrySubmitAnswer: () -> Unit,
+  onDrawingRendered: (DisplayedDrawingCommand) -> Unit,
+  onStartDrawingStroke: (DrawingPoint, String, Float, String) -> Long?,
+  onAppendDrawingPoints: (Long, List<DrawingPoint>) -> Unit,
+  onEndDrawingStroke: (Long) -> Unit,
+  onUndoDrawing: () -> Unit,
+  onClearDrawing: () -> Unit,
+  onToggleDrawingStylusOnly: (Boolean) -> Unit,
+  onRejectedDrawingTouch: () -> Unit,
+  onRetrySubmitDrawingFinish: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -86,6 +109,20 @@ fun DisplayScreen(
     val cmd = displayedCommand ?: return@LaunchedEffect
     withFrameNanos { }
     onImageRendered(cmd)
+  }
+
+  // Wait until Compose renders the new question frame (or reset epoch) before starting response timer & sending QUESTION_DISPLAYED
+  LaunchedEffect(displayedQuestion?.messageId, displayedQuestion?.resetEpoch) {
+    val qCmd = displayedQuestion ?: return@LaunchedEffect
+    withFrameNanos { }
+    onQuestionRendered(qCmd)
+  }
+
+  // Wait until Compose renders the drawing canvas frame before starting 15s countdown & sending DRAWING_DISPLAYED
+  LaunchedEffect(displayDrawingState.command?.messageId) {
+    val dCmd = displayDrawingState.command ?: return@LaunchedEffect
+    withFrameNanos { }
+    onDrawingRendered(dCmd)
   }
 
   Scaffold(
@@ -135,7 +172,14 @@ fun DisplayScreen(
                 } else {
                   append("广播服务 _dualpad._tcp")
                 }
-                displayedCommand?.let { append(" · 图片 ${it.imageId.code} #${it.seq}") }
+                when {
+                  displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
+                    append(" · 画图 ${displayDrawingState.command.question.questionId} #${displayDrawingState.command.seq}")
+                  displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
+                    append(" · 题目 ${displayedQuestion.question.questionId} #${displayedQuestion.seq}")
+                  else ->
+                    displayedCommand?.let { append(" · 图片 ${it.imageId.code} #${it.seq}") }
+                }
               }
             Text(
               text = netDetail,
@@ -197,15 +241,23 @@ fun DisplayScreen(
         connectionState.phase == ConnectionPhase.ERROR
       ) {
         val bannerText =
-          if (displayedCommand != null) {
-            "连接已中断（保留最后显示的图片 ${displayedCommand.imageId.code}）：${connectionState.lastError ?: "请重新等待连接"}"
-          } else {
-            "连接已中断：${connectionState.lastError ?: "请点击重新等待连接"}"
+          when {
+            displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null ->
+              "连接已中断（保留当前画图题 ${displayDrawingState.command.question.questionId}）：${connectionState.lastError ?: "请重新等待连接"}"
+            displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null ->
+              "连接已中断（保留当前题目 ${displayedQuestion.question.questionId}）：${connectionState.lastError ?: "请重新等待连接"}"
+            displayedCommand != null ->
+              "连接已中断（保留最后显示的图片 ${displayedCommand.imageId.code}）：${connectionState.lastError ?: "请重新等待连接"}"
+            else ->
+              "连接已中断：${connectionState.lastError ?: "请点击重新等待连接"}"
           }
         WarningBanner(text = bannerText, isError = true)
       }
 
-      // Central Large Image Viewport (ContentScale.Fit, zero cropping)
+      // Central Viewport: Interactive Drawing, Interactive Question OR ContentScale.Fit Image
+      val isInteractiveMode =
+        (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) ||
+          (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null)
       Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -213,11 +265,32 @@ fun DisplayScreen(
             .fillMaxWidth()
             .weight(1f)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.Black)
+            .background(if (isInteractiveMode) LabBackground else Color.Black)
             .border(1.dp, LabOutline, RoundedCornerShape(18.dp))
             .testTag("display_image_viewport")
       ) {
-        if (displayedCommand != null) {
+        if (displayContentMode == DisplayContentMode.DRAWING && displayDrawingState.command != null) {
+          SharedDisplayDrawingViewport(
+            displayState = displayDrawingState,
+            isConnected = connectionState.phase == ConnectionPhase.READY,
+            onStartStroke = onStartDrawingStroke,
+            onAppendPoints = onAppendDrawingPoints,
+            onEndStroke = onEndDrawingStroke,
+            onUndo = onUndoDrawing,
+            onClear = onClearDrawing,
+            onToggleStylusOnly = onToggleDrawingStylusOnly,
+            onRejectedTouch = onRejectedDrawingTouch,
+            onRetrySubmitFinish = onRetrySubmitDrawingFinish
+          )
+        } else if (displayContentMode == DisplayContentMode.QUESTION && displayedQuestion != null) {
+          SharedDisplayQuestionViewport(
+            command = displayedQuestion,
+            submittedAnswer = submittedAnswer,
+            isConnected = connectionState.phase == ConnectionPhase.READY,
+            onSubmitOptions = onSubmitAnswerOptions,
+            onRetrySubmitAnswer = onRetrySubmitAnswer
+          )
+        } else if (displayedCommand != null) {
           Image(
             painter = painterResource(id = imageDrawableRes(displayedCommand.imageId)),
             contentDescription = "展示图片 ${displayedCommand.imageId.code}",
@@ -247,12 +320,12 @@ fun DisplayScreen(
               )
             }
             Text(
-              text = "等待主控端选择图片",
+              text = "等待主控端下发题目或图片",
               style = MaterialTheme.typography.headlineMedium,
               color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-              text = "本机正在等待主控端发起 Wi-Fi Direct 连接并发送图片指令（无需人工点击）",
+              text = "本机正在等待主控端发起 Wi-Fi Direct 连接；收到题目后可直接点击选项作答并自动回传",
               style = MaterialTheme.typography.bodyLarge,
               color = LabTextMuted
             )

@@ -778,3 +778,59 @@ fun DisconnectButton(
     Text(label)
   }
 }
+
+@Composable
+fun ControllerInteractionTabs(
+  selectedTab: Int,
+  onSelectTab: (Int) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Surface(
+    color = LabSurface,
+    shape = RoundedCornerShape(14.dp),
+    modifier = modifier.fillMaxWidth().border(1.dp, LabOutline, RoundedCornerShape(14.dp))
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      val tabs =
+        listOf(
+          "题目作答" to "tab_question_mode",
+          "画图作答 15s" to "tab_drawing_mode",
+          "图片 A/B/C" to "tab_image_mode"
+        )
+      tabs.forEachIndexed { idx, (label, tag) ->
+        val selected = selectedTab == idx
+        Button(
+          onClick = { onSelectTab(idx) },
+          shape = RoundedCornerShape(10.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = if (selected) LabCyan.copy(alpha = 0.22f) else LabSurfaceElevated,
+              contentColor = if (selected) LabCyan else LabTextSecondary
+            ),
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .border(
+                1.dp,
+                if (selected) LabCyan.copy(alpha = 0.6f) else Color.Transparent,
+                RoundedCornerShape(10.dp)
+              )
+              .testTag(tag)
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    }
+  }
+}
+

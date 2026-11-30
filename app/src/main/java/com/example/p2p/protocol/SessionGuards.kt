@@ -1,0 +1,189 @@
+package com.example.p2p.protocol
+
+import com.example.p2p.model.DeviceRole
+import com.example.p2p.model.ImageId
+
+sealed interface HandshakeValidation {
+  data class Accepted(val resolvedSessionId: String, val peerRole: DeviceRole) : HandshakeValidation
+  data class Rejected(val code: String, val reason: String) : HandshakeValidation
+}
+
+object HandshakeValidator {
+  fun validate(
+    localRole: DeviceRole,
+    localSessionId: String,
+    peerHello: ProtocolMessage.Hello,
+    alreadyBoundToDifferentPeer: Boolean
+  ): HandshakeValidation {
+    if (alreadyBoundToDifferentPeer) {
+      return HandshakeValidation.Rejected(
+        "SECOND_CLIENT_REJECTED",
+        "Session already active; second client rejected"
+      )
+    }
+    if (peerHello.v != ProtocolConstants.PROTOCOL_VERSION) {
+      return HandshakeValidation.Rejected(
+        "UNSUPPORTED_VERSION",
+        "Incompatible protocol version ${peerHello.v}"
+      )
+    }
+    if (peerHello.app != ProtocolConstants.APP_ID) {
+      return HandshakeValidation.Rejected(
+        "INVALID_APP",
+        "Unexpected app id ${peerHello.app}"
+      )
+    }
+    if (peerHello.role == localRole) {
+      return HandshakeValidation.Rejected(
+        "ROLE_CONFLICT",
+        "Both devices selected ${localRole.labelZh} (${localRole.wireValue})"
+      )
+    }
+    val resolvedSessionId =
+      if (localRole == DeviceRole.CONTROLLER) localSessionId else peerHello.sessionId
+    return HandshakeValidation.Accepted(
+      resolvedSessionId = resolvedSessionId,
+      peerRole = peerHello.role
+    )
+  }
+}
+
+sealed interface SequenceCheckResult {
+  data class AcceptNew(val seq: Long, val imageId: ImageId) : SequenceCheckResult
+  data class DuplicateAck(val seq: Long, val imageId: ImageId) : SequenceCheckResult
+  data class Reject(val code: String, val reason: String) : SequenceCheckResult
+}
+
+sealed interface QuestionSequenceCheckResult {
+  data class AcceptNew(val seq: Long, val questionId: String) : QuestionSequenceCheckResult
+  data class DuplicateAck(val seq: Long, val questionId: String) : QuestionSequenceCheckResult
+  data class Reject(val code: String, val reason: String) : QuestionSequenceCheckResult
+}
+
+sealed interface DrawingSequenceCheckResult {
+  data class AcceptNew(val seq: Long, val questionId: String) : DrawingSequenceCheckResult
+  data class DuplicateAck(val seq: Long, val questionId: String) : DrawingSequenceCheckResult
+  data class Reject(val code: String, val reason: String) : DrawingSequenceCheckResult
+}
+
+/**
+ * Enforces per-session monotonic sequence numbers on the Display side across
+ * SHOW_IMAGE, SHOW_QUESTION, and SHOW_DRAWING commands so stale messages never revert state.
+ */
+class SessionSequenceGuard {
+  var activeSessionId: String? = null
+    private set
+  var lastAppliedSeq: Long = 0L
+    private set
+  var lastAppliedImageId: ImageId? = null
+    private set
+  var lastAppliedQuestionId: String? = null
+    private set
+  var lastAppliedDrawingId: String? = null
+    private set
+
+  fun bindSession(sessionId: String) {
+    if (activeSessionId != sessionId) {
+      activeSessionId = sessionId
+      lastAppliedSeq = 0L
+      lastAppliedImageId = null
+      lastAppliedQuestionId = null
+      lastAppliedDrawingId = null
+    }
+  }
+
+  fun reset() {
+    activeSessionId = null
+    lastAppliedSeq = 0L
+    lastAppliedImageId = null
+    lastAppliedQuestionId = null
+    lastAppliedDrawingId = null
+  }
+
+  fun evaluate(command: ProtocolMessage.ShowImage): SequenceCheckResult {
+    val currentSession = activeSessionId
+      ?: return SequenceCheckResult.Reject("NO_ACTIVE_SESSION", "Handshake not completed")
+    if (command.sessionId != currentSession) {
+      return SequenceCheckResult.Reject(
+        "SESSION_MISMATCH",
+        "Expected session $currentSession but got ${command.sessionId}"
+      )
+    }
+    return when {
+      command.seq > lastAppliedSeq -> {
+        lastAppliedSeq = command.seq
+        lastAppliedImageId = command.imageId
+        lastAppliedQuestionId = null
+        lastAppliedDrawingId = null
+        SequenceCheckResult.AcceptNew(command.seq, command.imageId)
+      }
+      command.seq == lastAppliedSeq && command.imageId == lastAppliedImageId -> {
+        SequenceCheckResult.DuplicateAck(command.seq, command.imageId)
+      }
+      else -> {
+        SequenceCheckResult.Reject(
+          "STALE_SEQUENCE",
+          "Ignored stale/conflicting seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
+        )
+      }
+    }
+  }
+
+  fun evaluateQuestion(command: ProtocolMessage.ShowQuestion): QuestionSequenceCheckResult {
+    val currentSession = activeSessionId
+      ?: return QuestionSequenceCheckResult.Reject("NO_ACTIVE_SESSION", "Handshake not completed")
+    if (command.sessionId != currentSession) {
+      return QuestionSequenceCheckResult.Reject(
+        "SESSION_MISMATCH",
+        "Expected session $currentSession but got ${command.sessionId}"
+      )
+    }
+    return when {
+      command.seq > lastAppliedSeq -> {
+        lastAppliedSeq = command.seq
+        lastAppliedQuestionId = command.question.questionId
+        lastAppliedImageId = null
+        lastAppliedDrawingId = null
+        QuestionSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
+      }
+      command.seq == lastAppliedSeq && command.question.questionId == lastAppliedQuestionId -> {
+        QuestionSequenceCheckResult.DuplicateAck(command.seq, command.question.questionId)
+      }
+      else -> {
+        QuestionSequenceCheckResult.Reject(
+          "STALE_SEQUENCE",
+          "Ignored stale/conflicting question seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
+        )
+      }
+    }
+  }
+
+  fun evaluateDrawing(command: ProtocolMessage.ShowDrawing): DrawingSequenceCheckResult {
+    val currentSession = activeSessionId
+      ?: return DrawingSequenceCheckResult.Reject("NO_ACTIVE_SESSION", "Handshake not completed")
+    if (command.sessionId != currentSession) {
+      return DrawingSequenceCheckResult.Reject(
+        "SESSION_MISMATCH",
+        "Expected session $currentSession but got ${command.sessionId}"
+      )
+    }
+    return when {
+      command.seq > lastAppliedSeq -> {
+        lastAppliedSeq = command.seq
+        lastAppliedDrawingId = command.question.questionId
+        lastAppliedImageId = null
+        lastAppliedQuestionId = null
+        DrawingSequenceCheckResult.AcceptNew(command.seq, command.question.questionId)
+      }
+      command.seq == lastAppliedSeq && command.question.questionId == lastAppliedDrawingId -> {
+        DrawingSequenceCheckResult.DuplicateAck(command.seq, command.question.questionId)
+      }
+      else -> {
+        DrawingSequenceCheckResult.Reject(
+          "STALE_SEQUENCE",
+          "Ignored stale/conflicting drawing seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
+        )
+      }
+    }
+  }
+}

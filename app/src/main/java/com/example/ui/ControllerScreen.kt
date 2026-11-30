@@ -61,9 +61,13 @@ import androidx.compose.ui.unit.dp
 import com.example.p2p.model.AckStatus
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
+import com.example.p2p.model.ControllerDrawingTelemetry
+import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
+import com.example.p2p.model.DemoQuestion
 import com.example.p2p.model.DiscoveredDevice
 import com.example.p2p.model.DiscoverySource
+import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.SupportInfo
@@ -87,6 +91,8 @@ fun ControllerScreen(
   supportInfo: SupportInfo,
   peers: List<DiscoveredDevice>,
   telemetry: ControllerTelemetry,
+  questionTelemetry: ControllerQuestionTelemetry,
+  drawingTelemetry: ControllerDrawingTelemetry,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onStartDnsSdDiscovery: () -> Unit,
@@ -98,6 +104,11 @@ fun ControllerScreen(
   onReconnect: () -> Unit,
   onResetP2p: () -> Unit,
   onSendImage: (ImageId) -> Unit,
+  onSendQuestion: (DemoQuestion) -> Unit,
+  onResetQuestionAnswer: () -> Unit,
+  onClearAnswerRecords: () -> Unit,
+  onSendDrawing: (DrawingQuestion) -> Unit,
+  onClearSavedDrawings: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -108,6 +119,7 @@ fun ControllerScreen(
   KeepScreenOnEffect()
 
   var logsExpanded by rememberSaveable { mutableStateOf(true) }
+  var controlTab by rememberSaveable { mutableStateOf(0) }
 
   Scaffold(
     containerColor = LabBackground,
@@ -174,12 +186,37 @@ fun ControllerScreen(
               modifier = Modifier.weight(0.95f).fillMaxHeight().verticalScroll(rememberScrollState()),
               verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-              StimulusControlPanel(
-                isReady = connectionState.phase == ConnectionPhase.READY,
-                telemetry = telemetry,
-                onSendImage = onSendImage
+              ControllerInteractionTabs(
+                selectedTab = controlTab,
+                onSelectTab = { controlTab = it }
               )
-              TelemetrySummaryCard(connectionState = connectionState, telemetry = telemetry)
+              when (controlTab) {
+                0 -> {
+                  SharedQuestionControlPanel(
+                    isReady = connectionState.phase == ConnectionPhase.READY,
+                    questionTelemetry = questionTelemetry,
+                    onSendQuestion = onSendQuestion,
+                    onResetQuestionAnswer = onResetQuestionAnswer,
+                    onClearRecords = onClearAnswerRecords
+                  )
+                }
+                1 -> {
+                  SharedDrawingControlPanel(
+                    isReady = connectionState.phase == ConnectionPhase.READY,
+                    drawingTelemetry = drawingTelemetry,
+                    onSendDrawing = onSendDrawing,
+                    onClearSavedDrawings = onClearSavedDrawings
+                  )
+                }
+                else -> {
+                  StimulusControlPanel(
+                    isReady = connectionState.phase == ConnectionPhase.READY,
+                    telemetry = telemetry,
+                    onSendImage = onSendImage
+                  )
+                  TelemetrySummaryCard(connectionState = connectionState, telemetry = telemetry)
+                }
+              }
             }
           }
         } else {
@@ -187,12 +224,37 @@ fun ControllerScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            StimulusControlPanel(
-              isReady = connectionState.phase == ConnectionPhase.READY,
-              telemetry = telemetry,
-              onSendImage = onSendImage
+            ControllerInteractionTabs(
+              selectedTab = controlTab,
+              onSelectTab = { controlTab = it }
             )
-            TelemetrySummaryCard(connectionState = connectionState, telemetry = telemetry)
+            when (controlTab) {
+              0 -> {
+                SharedQuestionControlPanel(
+                  isReady = connectionState.phase == ConnectionPhase.READY,
+                  questionTelemetry = questionTelemetry,
+                  onSendQuestion = onSendQuestion,
+                  onResetQuestionAnswer = onResetQuestionAnswer,
+                  onClearRecords = onClearAnswerRecords
+                )
+              }
+              1 -> {
+                SharedDrawingControlPanel(
+                  isReady = connectionState.phase == ConnectionPhase.READY,
+                  drawingTelemetry = drawingTelemetry,
+                  onSendDrawing = onSendDrawing,
+                  onClearSavedDrawings = onClearSavedDrawings
+                )
+              }
+              else -> {
+                StimulusControlPanel(
+                  isReady = connectionState.phase == ConnectionPhase.READY,
+                  telemetry = telemetry,
+                  onSendImage = onSendImage
+                )
+                TelemetrySummaryCard(connectionState = connectionState, telemetry = telemetry)
+              }
+            }
             DiscoveryAndPeersPanel(
               connectionState = connectionState,
               peers = peers,
