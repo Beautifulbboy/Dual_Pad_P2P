@@ -4,12 +4,14 @@ import android.content.Context
 import android.hardware.usb.UsbAccessory
 import android.os.Build
 import com.example.p2p.CancellationSessionHelper
+import com.example.p2p.DisplayLockSessionHelper
 import com.example.p2p.DrawingSessionHelper
 import com.example.p2p.QuestionSessionHelper
 import com.example.p2p.VoiceSessionHelper
 import com.example.p2p.model.AckStatus
 import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ControllerCancellationTelemetry
+import com.example.p2p.model.ControllerDisplayLockState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -19,6 +21,7 @@ import com.example.p2p.model.DeviceRole
 import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayLockState
 import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
@@ -31,6 +34,7 @@ import com.example.p2p.model.LogCategory
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
+import com.example.p2p.model.SystemLockMode
 import com.example.p2p.model.TransportMode
 import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.protocol.DecodeResult
@@ -87,6 +91,7 @@ class WiredSession(
   private val drawingHelper = DrawingSessionHelper(scope, appContext)
   private val voiceHelper = VoiceSessionHelper(scope, appContext)
   private val cancellationHelper = CancellationSessionHelper(scope)
+  private val lockHelper = DisplayLockSessionHelper(scope)
   private val _displayContentMode = MutableStateFlow(DisplayContentMode.NONE)
 
   val questionTelemetry: StateFlow<ControllerQuestionTelemetry> = questionHelper.questionTelemetry
@@ -98,6 +103,8 @@ class WiredSession(
   val displayVoiceState: StateFlow<DisplayVoiceState> = voiceHelper.displayVoiceState
   val cancellationTelemetry: StateFlow<ControllerCancellationTelemetry> = cancellationHelper.telemetry
   val displayCancellationState: StateFlow<DisplayCancellationState> = cancellationHelper.displayState
+  val controllerLockState: StateFlow<ControllerDisplayLockState> = lockHelper.controllerState
+  val displayLockState: StateFlow<DisplayLockState> = lockHelper.displayState
   val displayContentMode: StateFlow<DisplayContentMode> = _displayContentMode.asStateFlow()
 
   @Volatile private var lastPushedContentMode: DisplayContentMode = DisplayContentMode.NONE
@@ -145,6 +152,7 @@ class WiredSession(
   @Volatile private var ethernetMonitorCollectJob: Job? = null
   @Volatile private var ackTimeoutJob: Job? = null
   @Volatile private var reconnectJob: Job? = null
+  @Volatile private var exitJob: Job? = null
   @Volatile private var manualDisconnectInProgress = false
   @Volatile private var activeControllerSessionId: String = UUID.randomUUID().toString()
   @Volatile private var currentSeqCounter: Long = 0L
@@ -198,6 +206,8 @@ class WiredSession(
     require(mode == TransportMode.ETHERNET || mode == TransportMode.USB_AOA) {
       "WiredSession only handles ETHERNET or USB_AOA"
     }
+    exitJob?.cancel()
+    exitJob = null
     stopAllInternal(clearDisplayed = true, preserveRole = false)
     manualDisconnectInProgress = false
     setLocalDeviceName(deviceName)
@@ -214,6 +224,7 @@ class WiredSession(
     drawingHelper.resetAll(preserveDisplayContent = false)
     voiceHelper.resetAll(preserveDisplayContent = false)
     cancellationHelper.resetAll(preserveDisplayContent = false)
+    lockHelper.resetAll(preserveLockState = false)
 
     updateState {
       WiredConnectionState(
@@ -994,7 +1005,47 @@ class WiredSession(
     cancellationHelper.clearRecords()
   }
 
+  fun setDisplayLocked(locked: Boolean) {
+    val state = _connectionState.value
+    if (state.role != DeviceRole.CONTROLLER || state.state != UnifiedTransportState.CONNECTED) {
+      appendLog(LogCategory.ERR, "Ignored wired setDisplayLocked($locked): not CONNECTED")
+      return
+    }
+    lockHelper.sendSetDisplayLock(
+      locked = locked,
+      nextSeq = { ++currentSeqCounter },
+      sessionId = activeControllerSessionId,
+      ackTimeoutMs = ProtocolConstants.WIRED_ACK_TIMEOUT_MS,
+      isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+      sendLine = ::sendMessage,
+      onLog = ::appendLog
+    )
+  }
+
+  fun toggleDisplayLock() {
+    setDisplayLocked(!lockHelper.controllerState.value.desiredLocked)
+  }
+
+  fun reportDisplaySystemLockMode(mode: SystemLockMode) {
+    if (_connectionState.value.role != DeviceRole.DISPLAY) return
+    lockHelper.reportSystemLockMode(
+      mode = mode,
+      sessionId = sequenceGuard.activeSessionId,
+      isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+      sendLine = ::sendMessage
+    )
+  }
+
   override suspend fun disconnect() {
+    if (_connectionState.value.role == DeviceRole.CONTROLLER) {
+      lockHelper.unlockBeforeControllerDisconnect(
+        nextSeq = { ++currentSeqCounter },
+        sessionId = activeControllerSessionId,
+        isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+        sendLine = ::sendMessage,
+        onLog = ::appendLog
+      )
+    }
     manualDisconnectInProgress = true
     stopAllInternal(clearDisplayed = false, preserveRole = true)
     updateState {
@@ -1008,8 +1059,12 @@ class WiredSession(
   }
 
   fun exitRole() {
+    val wasController = _connectionState.value.role == DeviceRole.CONTROLLER
+    val wasConnected = _connectionState.value.state == UnifiedTransportState.CONNECTED
+    val sessionIdSnapshot = activeControllerSessionId
+    val shouldUnlockBeforeClose = wasController && wasConnected && lockHelper.hasActiveOrDesiredLock()
+
     manualDisconnectInProgress = true
-    stopAllInternal(clearDisplayed = true, preserveRole = false)
     _ethernetPeers.value = emptyList()
     _telemetry.value = ControllerTelemetry()
     _displayedCommand.value = null
@@ -1022,16 +1077,38 @@ class WiredSession(
         targetIp = it.targetIp
       )
     }
-    appendLog(LogCategory.SESSION, "Exited wired role")
+    exitJob?.cancel()
+    if (shouldUnlockBeforeClose) {
+      exitJob =
+        scope.launch {
+          lockHelper.unlockBeforeControllerDisconnect(
+            nextSeq = { ++currentSeqCounter },
+            sessionId = sessionIdSnapshot,
+            isConnected = { true },
+            sendLine = ::sendMessage,
+            onLog = ::appendLog,
+            timeoutMs = 250L
+          )
+          stopAllInternal(clearDisplayed = true, preserveRole = false)
+          appendLog(LogCategory.SESSION, "Exited wired role (Display unlocked)")
+        }
+    } else {
+      exitJob = null
+      stopAllInternal(clearDisplayed = true, preserveRole = false)
+      appendLog(LogCategory.SESSION, "Exited wired role")
+    }
   }
 
   override fun getState(): UnifiedTransportState = _connectionState.value.state
 
   override fun dispose() {
     manualDisconnectInProgress = true
+    exitJob?.cancel()
+    exitJob = null
     stopAllInternal(clearDisplayed = true, preserveRole = false)
     voiceHelper.dispose()
     cancellationHelper.cancelTimers()
+    lockHelper.cancelTimers()
     ethernetNsd.dispose()
   }
 
@@ -1068,6 +1145,9 @@ class WiredSession(
     drawingHelper.resetAll(preserveDisplayContent = !clearDisplayed)
     voiceHelper.resetAll(preserveDisplayContent = !clearDisplayed)
     cancellationHelper.resetAll(preserveDisplayContent = !clearDisplayed)
+    lockHelper.resetAll(
+      preserveLockState = !clearDisplayed && _connectionState.value.role == DeviceRole.DISPLAY
+    )
   }
 
   // ---- Ethernet Callbacks ----
@@ -1382,6 +1462,28 @@ class WiredSession(
         if (_connectionState.value.role != DeviceRole.DISPLAY) return
         cancellationHelper.handleFinishAck(msg, ::appendLog)
       }
+      is ProtocolMessage.SetDisplayLock -> {
+        if (_connectionState.value.role != DeviceRole.DISPLAY) {
+          sendProtocolError("INVALID_ROLE_TARGET", "Only Display accepts SET_DISPLAY_LOCK")
+          return
+        }
+        lockHelper.handleSetDisplayLock(
+          msg = msg,
+          sequenceGuard = sequenceGuard,
+          sendProtocolError = ::sendProtocolError,
+          sendLine = ::sendMessage,
+          onLog = ::appendLog
+        )
+      }
+      is ProtocolMessage.DisplayLockStatus -> {
+        if (_connectionState.value.role != DeviceRole.CONTROLLER) return
+        lockHelper.handleDisplayLockStatus(
+          msg = msg,
+          activeControllerSessionId = activeControllerSessionId,
+          onLog = ::appendLog,
+          onUnexpectedDisplayLocked = { setDisplayLocked(false) }
+        )
+      }
       is ProtocolMessage.Ping -> handlePing(msg)
       is ProtocolMessage.Pong -> Unit
       is ProtocolMessage.ErrorMsg -> {
@@ -1490,6 +1592,10 @@ class WiredSession(
             }
             DisplayContentMode.NONE -> Unit
           }
+          lockHelper.lockToResyncOnReconnect()?.let { targetLocked ->
+            appendLog(LogCategory.SESSION, "Syncing Display lock=$targetLocked after wired reconnect")
+            setDisplayLocked(targetLocked)
+          }
         } else if (localRole == DeviceRole.DISPLAY) {
           questionHelper.retrySubmitAnswer(
             isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
@@ -1505,6 +1611,11 @@ class WiredSession(
             isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
             sendLine = ::sendMessage,
             onLog = ::appendLog
+          )
+          lockHelper.resyncStatusOnHello(
+            sessionId = validation.resolvedSessionId,
+            isConnected = { _connectionState.value.state == UnifiedTransportState.CONNECTED },
+            sendLine = ::sendMessage
           )
         }
       }
@@ -1648,6 +1759,7 @@ class WiredSession(
     ackTimeoutJob?.cancel()
     questionHelper.cancelTimers()
     drawingHelper.cancelTimers()
+    lockHelper.cancelTimers()
     if (manualDisconnectInProgress || _connectionState.value.role == null) return
 
     updateState {

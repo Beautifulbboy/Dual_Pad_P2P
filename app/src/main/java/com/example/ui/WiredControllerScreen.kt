@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ControllerCancellationTelemetry
+import com.example.p2p.model.ControllerDisplayLockState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -95,6 +96,7 @@ fun WiredControllerScreen(
   drawingTelemetry: ControllerDrawingTelemetry,
   voiceTelemetry: ControllerVoiceTelemetry,
   cancellationTelemetry: ControllerCancellationTelemetry,
+  displayLockState: ControllerDisplayLockState,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onRefreshEthernetLink: () -> Unit,
@@ -122,6 +124,7 @@ fun WiredControllerScreen(
   onAdjustCancellationFinalScore: (Int) -> Unit,
   onConfirmCancellationFinalGrade: () -> Unit,
   onClearCancellationRecords: () -> Unit,
+  onToggleDisplayLock: () -> Unit,
   onClearLogs: () -> Unit
 ) {
   BackHandler { onBack() }
@@ -140,10 +143,14 @@ fun WiredControllerScreen(
     ) {
       WiredControllerTopBar(
         wiredState = wiredState,
+        displayLockState = displayLockState,
+        onToggleDisplayLock = onToggleDisplayLock,
         onBack = onBack,
         onRetry = onRetry,
         onDisconnect = onDisconnect
       )
+
+      ControllerDisplayLockBanner(lockState = displayLockState)
 
       if (wiredState.state == UnifiedTransportState.RECONNECTING) {
         WarningBanner(
@@ -354,6 +361,8 @@ fun WiredControllerScreen(
 @Composable
 private fun WiredControllerTopBar(
   wiredState: WiredConnectionState,
+  displayLockState: ControllerDisplayLockState,
+  onToggleDisplayLock: () -> Unit,
   onBack: () -> Unit,
   onRetry: () -> Unit,
   onDisconnect: () -> Unit
@@ -416,6 +425,12 @@ private fun WiredControllerTopBar(
       }
 
       UnifiedStatusPill(state = wiredState.state)
+
+      DisplayLockControlButton(
+        lockState = displayLockState,
+        isConnected = wiredState.state == UnifiedTransportState.CONNECTED,
+        onToggleLock = onToggleDisplayLock
+      )
 
       if (wiredState.state == UnifiedTransportState.DISCONNECTED ||
         wiredState.state == UnifiedTransportState.ERROR ||

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -55,6 +56,7 @@ import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayLockState
 import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
@@ -84,6 +86,7 @@ fun DisplayScreen(
   displayDrawingState: DisplayDrawingState,
   displayVoiceState: DisplayVoiceState,
   displayCancellationState: DisplayCancellationState,
+  displayLockState: DisplayLockState,
   displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
@@ -118,11 +121,21 @@ fun DisplayScreen(
   onOpenLocationSettings: () -> Unit,
   onRefreshSupport: () -> Unit
 ) {
-  BackHandler { onExit() }
+  BackHandler(enabled = true) {
+    if (!displayLockState.isLocked) {
+      onExit()
+    }
+  }
   KeepScreenOnEffect()
 
   var showLogs by rememberSaveable { mutableStateOf(false) }
   var autoRequestedMicSeq by rememberSaveable { mutableStateOf(-1L) }
+
+  LaunchedEffect(displayLockState.isLocked) {
+    if (displayLockState.isLocked) {
+      showLogs = false
+    }
+  }
 
   val voiceMicPermissionLauncher =
     rememberLauncherForActivityResult(
@@ -174,7 +187,8 @@ fun DisplayScreen(
 
   Scaffold(
     containerColor = Color.Black,
-    contentWindowInsets = WindowInsets.safeDrawing
+    contentWindowInsets =
+      if (displayLockState.isLocked) WindowInsets.displayCutout else WindowInsets.safeDrawing
   ) { innerPadding ->
     Column(
       modifier =
@@ -196,15 +210,17 @@ fun DisplayScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-          IconButton(
-            onClick = onExit,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("display_exit_button")
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "退出展示端",
-              tint = MaterialTheme.colorScheme.onSurface
-            )
+          if (!displayLockState.isLocked) {
+            IconButton(
+              onClick = onExit,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("display_exit_button")
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "退出展示端",
+                tint = MaterialTheme.colorScheme.onSurface
+              )
+            }
           }
 
           Column(modifier = Modifier.weight(1f)) {
@@ -248,42 +264,46 @@ fun DisplayScreen(
 
           ConnectionStatusPill(phase = connectionState.phase)
 
-          OutlinedButton(
-            onClick = { showLogs = !showLogs },
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("display_toggle_logs_button")
-          ) {
-            Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(if (showLogs) "隐藏日志" else "日志")
-          }
-
-          if (connectionState.phase == ConnectionPhase.DISCONNECTED ||
-            connectionState.phase == ConnectionPhase.ERROR ||
-            connectionState.phase == ConnectionPhase.IDLE
-          ) {
-            Button(
-              onClick = onRestartWaiting,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("display_rewait_button")
-            ) {
-              Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(4.dp))
-              Text("重新等待连接")
-            }
+          if (displayLockState.isLocked) {
+            DisplayLockedStatusPill(systemLockMode = displayLockState.systemLockMode)
           } else {
             OutlinedButton(
-              onClick = onRestartWaiting,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("display_reset_p2p_button")
+              onClick = { showLogs = !showLogs },
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("display_toggle_logs_button")
             ) {
-              Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+              Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(4.dp))
-              Text("重置广播")
+              Text(if (showLogs) "隐藏日志" else "日志")
             }
-            DisconnectButton(onClick = onDisconnect)
+
+            if (connectionState.phase == ConnectionPhase.DISCONNECTED ||
+              connectionState.phase == ConnectionPhase.ERROR ||
+              connectionState.phase == ConnectionPhase.IDLE
+            ) {
+              Button(
+                onClick = onRestartWaiting,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("display_rewait_button")
+              ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("重新等待连接")
+              }
+            } else {
+              OutlinedButton(
+                onClick = onRestartWaiting,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("display_reset_p2p_button")
+              ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("重置广播")
+              }
+              DisconnectButton(onClick = onDisconnect)
+            }
           }
         }
       }
 
-      if (!supportInfo.isReadyForP2p || !supportInfo.locationEnabled) {
+      if (!displayLockState.isLocked && (!supportInfo.isReadyForP2p || !supportInfo.locationEnabled)) {
         SystemReadinessCard(
           supportInfo = supportInfo,
           onRequestPermissions = onRequestPermissions,
@@ -425,7 +445,7 @@ fun DisplayScreen(
         }
       }
 
-      if (showLogs) {
+      if (!displayLockState.isLocked && showLogs) {
         DebugLogPanel(
           logs = logs,
           expanded = true,

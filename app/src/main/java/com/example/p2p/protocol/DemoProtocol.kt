@@ -7,6 +7,7 @@ import com.example.p2p.model.DrawingPoint
 import com.example.p2p.model.DrawingQuestion
 import com.example.p2p.model.ImageId
 import com.example.p2p.model.QuestionOption
+import com.example.p2p.model.SystemLockMode
 import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.model.VoiceSessionPhase
 import com.squareup.moshi.JsonClass
@@ -96,7 +97,9 @@ data class WirePayload(
   val pointsPerCorrect: Int? = null,
   val penaltyPerWrong: Int? = null,
   val correctCount: Int? = null,
-  val wrongCount: Int? = null
+  val wrongCount: Int? = null,
+  val locked: Boolean? = null,
+  val systemLockMode: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -464,6 +467,27 @@ sealed interface ProtocolMessage {
     override val type: String = TYPE_PONG
   }
 
+  data class SetDisplayLock(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val locked: Boolean
+  ) : ProtocolMessage {
+    override val type: String = TYPE_SET_DISPLAY_LOCK
+  }
+
+  data class DisplayLockStatus(
+    override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
+    override val sessionId: String,
+    val messageId: String,
+    val seq: Long,
+    val locked: Boolean,
+    val systemLockMode: SystemLockMode
+  ) : ProtocolMessage {
+    override val type: String = TYPE_DISPLAY_LOCK_STATUS
+  }
+
   data class ErrorMsg(
     override val v: Int = ProtocolConstants.PROTOCOL_VERSION,
     override val sessionId: String,
@@ -500,6 +524,8 @@ sealed interface ProtocolMessage {
     const val TYPE_CANCELLATION_CANVAS_ACTION = "CANCELLATION_CANVAS_ACTION"
     const val TYPE_CANCELLATION_FINISH = "CANCELLATION_FINISH"
     const val TYPE_CANCELLATION_FINISH_ACK = "CANCELLATION_FINISH_ACK"
+    const val TYPE_SET_DISPLAY_LOCK = "SET_DISPLAY_LOCK"
+    const val TYPE_DISPLAY_LOCK_STATUS = "DISPLAY_LOCK_STATUS"
     const val TYPE_PING = "PING"
     const val TYPE_PONG = "PONG"
     const val TYPE_ERROR = "ERROR"
@@ -658,6 +684,7 @@ object ProtocolCodec {
           DrawingProtocolCodec.toEnvelope(message)
             ?: VoiceProtocolCodec.toEnvelope(message)
             ?: CancellationProtocolCodec.toEnvelope(message)
+            ?: LockProtocolCodec.toEnvelope(message)
             ?: error("Unsupported protocol message: ${message::class.simpleName}")
       }
     return adapter.toJson(envelope)
@@ -703,6 +730,7 @@ object ProtocolCodec {
         DrawingProtocolCodec.decode(type, env)
           ?: VoiceProtocolCodec.decode(type, env)
           ?: CancellationProtocolCodec.decode(type, env)
+          ?: LockProtocolCodec.decode(type, env)
           ?: DecodeResult.Failure("UNKNOWN_TYPE", "Unknown message type: $type")
     }
   }

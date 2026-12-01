@@ -42,6 +42,8 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Terminal
@@ -73,11 +75,14 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.p2p.model.AckStatus
 import com.example.p2p.model.ConnectionPhase
+import com.example.p2p.model.ControllerDisplayLockState
 import com.example.p2p.model.ControllerTelemetry
 import com.example.p2p.model.ImageId
+import com.example.p2p.model.LockSyncStatus
 import com.example.p2p.model.LogCategory
 import com.example.p2p.model.LogEntry
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.model.SystemLockMode
 import com.example.p2p.wired.UnifiedTransportState
 import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabAmberContainer
@@ -848,6 +853,152 @@ fun ControllerInteractionTabs(
         }
       }
     }
+  }
+}
+
+@Composable
+fun DisplayLockControlButton(
+  lockState: ControllerDisplayLockState,
+  isConnected: Boolean,
+  onToggleLock: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val isLockedOrLocking = lockState.desiredLocked
+  val isBusy =
+    lockState.status == LockSyncStatus.LOCKING || lockState.status == LockSyncStatus.UNLOCKING
+  val label =
+    when {
+      lockState.status == LockSyncStatus.LOCKING -> "锁定中…"
+      lockState.status == LockSyncStatus.UNLOCKING -> "解锁中…"
+      isLockedOrLocking -> "解除锁定"
+      else -> "锁定展示端"
+    }
+  val containerColor =
+    if (isLockedOrLocking) LabCoral else LabAmber
+  Button(
+    onClick = onToggleLock,
+    enabled = isConnected && !isBusy,
+    shape = RoundedCornerShape(10.dp),
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = containerColor,
+        contentColor = Color(0xFF0A101B),
+        disabledContainerColor = LabSurfaceElevated,
+        disabledContentColor = LabTextMuted
+      ),
+    modifier = modifier.minimumInteractiveComponentSize().testTag("toggle_display_lock_button")
+  ) {
+    Icon(
+      imageVector = if (isLockedOrLocking) Icons.Default.LockOpen else Icons.Default.Lock,
+      contentDescription = label,
+      modifier = Modifier.size(16.dp)
+    )
+    Spacer(Modifier.width(6.dp))
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+  }
+}
+
+@Composable
+fun ControllerDisplayLockBanner(
+  lockState: ControllerDisplayLockState,
+  modifier: Modifier = Modifier
+) {
+  val (accent, bg, text) =
+    when (lockState.status) {
+      LockSyncStatus.UNLOCKED -> return
+      LockSyncStatus.LOCKING ->
+        Triple(LabAmber, LabAmberContainer, "正在通知展示端开启锁定模式…")
+      LockSyncStatus.UNLOCKING ->
+        Triple(LabCyan, LabSurfaceElevated, "正在解除展示端锁定，恢复正常操作…")
+      LockSyncStatus.LOCKED_SYSTEM ->
+        Triple(
+          LabEmerald,
+          LabEmeraldContainer,
+          "展示端已处于系统级锁定（${lockState.systemLockMode.labelZh}）：已屏蔽返回键、状态栏/导航栏及退出操作，仅可在本软件内作答。点击右上角「解除锁定」可远程解锁。"
+        )
+      LockSyncStatus.LOCKED_APP_ONLY ->
+        Triple(
+          LabAmber,
+          LabAmberContainer,
+          "展示端已开启软件内锁定（${lockState.systemLockMode.labelZh}）：已屏蔽退出/返回/日志/设置按钮，系统“固定屏幕”弹窗待确认或设备未开启屏幕固定。点击右上角「解除锁定」可恢复。"
+        )
+      LockSyncStatus.FAILED ->
+        Triple(
+          LabCoral,
+          LabCoralContainer,
+          "锁定状态同步失败：请检查双端连接后重试「${if (lockState.desiredLocked) "锁定展示端" else "解除锁定"}」。"
+        )
+    }
+
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(bg)
+        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .testTag("controller_display_lock_banner")
+  ) {
+    Icon(
+      imageVector = Icons.Default.Lock,
+      contentDescription = null,
+      tint = accent,
+      modifier = Modifier.size(18.dp)
+    )
+    Spacer(Modifier.width(10.dp))
+    Text(
+      text = text,
+      style = MaterialTheme.typography.bodyMedium,
+      color = accent
+    )
+  }
+}
+
+@Composable
+fun DisplayLockedStatusPill(
+  systemLockMode: SystemLockMode,
+  modifier: Modifier = Modifier
+) {
+  val label =
+    when (systemLockMode) {
+      SystemLockMode.LOCKED,
+      SystemLockMode.PINNED -> "已锁定 · 禁止退出软件"
+      SystemLockMode.APP_ONLY,
+      SystemLockMode.NONE -> "已锁定 · 仅限操作本软件"
+    }
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(50))
+        .background(LabAmberContainer)
+        .border(1.dp, LabAmber.copy(alpha = 0.6f), RoundedCornerShape(50))
+        .padding(horizontal = 12.dp, vertical = 6.dp)
+        .testTag("display_locked_status_pill")
+  ) {
+    Icon(
+      imageVector = Icons.Default.Lock,
+      contentDescription = label,
+      tint = LabAmber,
+      modifier = Modifier.size(15.dp)
+    )
+    Spacer(Modifier.width(6.dp))
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.Bold,
+      color = LabAmber,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
   }
 }
 

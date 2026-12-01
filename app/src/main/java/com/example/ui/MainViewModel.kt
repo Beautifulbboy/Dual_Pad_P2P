@@ -8,6 +8,7 @@ import com.example.p2p.DemoSession
 import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.ControllerCancellationTelemetry
+import com.example.p2p.model.ControllerDisplayLockState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -18,6 +19,7 @@ import com.example.p2p.model.DiscoveredDevice
 import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayLockState
 import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
@@ -30,6 +32,7 @@ import com.example.p2p.model.LogEntry
 import com.example.p2p.model.QuestionOption
 import com.example.p2p.model.SubmittedAnswerState
 import com.example.p2p.model.SupportInfo
+import com.example.p2p.model.SystemLockMode
 import com.example.p2p.model.TransportMode
 import com.example.p2p.model.VoiceQuestion
 import com.example.p2p.transport.ConnectionTarget
@@ -63,6 +66,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val displayVoiceState: StateFlow<DisplayVoiceState> = session.displayVoiceState
   val cancellationTelemetry: StateFlow<ControllerCancellationTelemetry> = session.cancellationTelemetry
   val displayCancellationState: StateFlow<DisplayCancellationState> = session.displayCancellationState
+  val controllerLockState: StateFlow<ControllerDisplayLockState> = session.controllerLockState
+  val displayLockState: StateFlow<DisplayLockState> = session.displayLockState
   val displayContentMode: StateFlow<DisplayContentMode> = session.displayContentMode
   val logs: StateFlow<List<LogEntry>> = session.logs
 
@@ -80,6 +85,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val wiredDisplayVoiceState: StateFlow<DisplayVoiceState> = wiredSession.displayVoiceState
   val wiredCancellationTelemetry: StateFlow<ControllerCancellationTelemetry> = wiredSession.cancellationTelemetry
   val wiredDisplayCancellationState: StateFlow<DisplayCancellationState> = wiredSession.displayCancellationState
+  val wiredControllerLockState: StateFlow<ControllerDisplayLockState> = wiredSession.controllerLockState
+  val wiredDisplayLockState: StateFlow<DisplayLockState> = wiredSession.displayLockState
   val wiredDisplayContentMode: StateFlow<DisplayContentMode> = wiredSession.displayContentMode
   val wiredLogs: StateFlow<List<LogEntry>> = wiredSession.logs
 
@@ -354,6 +361,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     session.clearCancellationRecords()
   }
 
+  fun toggleDisplayLock() {
+    session.toggleDisplayLock()
+  }
+
+  fun reportDisplaySystemLockMode(mode: SystemLockMode) {
+    session.reportDisplaySystemLockMode(mode)
+  }
+
   fun clearLogs() {
     session.clearLogs()
   }
@@ -575,6 +590,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun clearWiredCancellationRecords() {
     wiredSession.clearCancellationRecords()
+  }
+
+  fun toggleWiredDisplayLock() {
+    wiredSession.toggleDisplayLock()
+  }
+
+  fun reportWiredDisplaySystemLockMode(mode: SystemLockMode) {
+    wiredSession.reportDisplaySystemLockMode(mode)
   }
 
   fun clearWiredLogs() {

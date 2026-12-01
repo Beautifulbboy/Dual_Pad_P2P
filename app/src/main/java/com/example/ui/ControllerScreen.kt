@@ -63,6 +63,7 @@ import com.example.p2p.model.CancellationQuestion
 import com.example.p2p.model.ConnectionPhase
 import com.example.p2p.model.ConnectionState
 import com.example.p2p.model.ControllerCancellationTelemetry
+import com.example.p2p.model.ControllerDisplayLockState
 import com.example.p2p.model.ControllerDrawingTelemetry
 import com.example.p2p.model.ControllerQuestionTelemetry
 import com.example.p2p.model.ControllerTelemetry
@@ -99,6 +100,7 @@ fun ControllerScreen(
   drawingTelemetry: ControllerDrawingTelemetry,
   voiceTelemetry: ControllerVoiceTelemetry,
   cancellationTelemetry: ControllerCancellationTelemetry,
+  displayLockState: ControllerDisplayLockState,
   logs: List<LogEntry>,
   onBack: () -> Unit,
   onStartDnsSdDiscovery: () -> Unit,
@@ -125,6 +127,7 @@ fun ControllerScreen(
   onAdjustCancellationFinalScore: (Int) -> Unit,
   onConfirmCancellationFinalGrade: () -> Unit,
   onClearCancellationRecords: () -> Unit,
+  onToggleDisplayLock: () -> Unit,
   onClearLogs: () -> Unit,
   onRequestPermissions: () -> Unit,
   onOpenWifiSettings: () -> Unit,
@@ -148,11 +151,15 @@ fun ControllerScreen(
       // Top Bar
       ControllerTopBar(
         connectionState = connectionState,
+        displayLockState = displayLockState,
+        onToggleDisplayLock = onToggleDisplayLock,
         onBack = onBack,
         onDisconnect = onDisconnect,
         onReconnect = onReconnect,
         onResetP2p = onResetP2p
       )
+
+      ControllerDisplayLockBanner(lockState = displayLockState)
 
       if (!supportInfo.isReadyForP2p || !supportInfo.locationEnabled) {
         SystemReadinessCard(
@@ -341,6 +348,8 @@ fun ControllerScreen(
 @Composable
 private fun ControllerTopBar(
   connectionState: ConnectionState,
+  displayLockState: ControllerDisplayLockState,
+  onToggleDisplayLock: () -> Unit,
   onBack: () -> Unit,
   onDisconnect: () -> Unit,
   onReconnect: () -> Unit,
@@ -394,6 +403,12 @@ private fun ControllerTopBar(
       }
 
       ConnectionStatusPill(phase = connectionState.phase)
+
+      DisplayLockControlButton(
+        lockState = displayLockState,
+        isConnected = connectionState.phase == ConnectionPhase.READY,
+        onToggleLock = onToggleDisplayLock
+      )
 
       if (connectionState.phase == ConnectionPhase.DISCONNECTED ||
         connectionState.phase == ConnectionPhase.ERROR

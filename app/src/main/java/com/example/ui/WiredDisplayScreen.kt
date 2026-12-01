@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.example.p2p.model.DisplayCancellationState
 import com.example.p2p.model.DisplayContentMode
 import com.example.p2p.model.DisplayDrawingState
+import com.example.p2p.model.DisplayLockState
 import com.example.p2p.model.DisplayVoiceState
 import com.example.p2p.model.DisplayedCancellationCommand
 import com.example.p2p.model.DisplayedDrawingCommand
@@ -89,6 +91,7 @@ fun WiredDisplayScreen(
   displayDrawingState: DisplayDrawingState,
   displayVoiceState: DisplayVoiceState,
   displayCancellationState: DisplayCancellationState,
+  displayLockState: DisplayLockState,
   displayContentMode: DisplayContentMode,
   logs: List<LogEntry>,
   onExit: () -> Unit,
@@ -123,11 +126,21 @@ fun WiredDisplayScreen(
   onRetrySubmitCancellationFinish: () -> Unit,
   onClearLogs: () -> Unit
 ) {
-  BackHandler { onExit() }
+  BackHandler(enabled = true) {
+    if (!displayLockState.isLocked) {
+      onExit()
+    }
+  }
   KeepScreenOnEffect()
 
   var showLogs by rememberSaveable { mutableStateOf(false) }
   var autoRequestedMicSeq by rememberSaveable { mutableStateOf(-1L) }
+
+  LaunchedEffect(displayLockState.isLocked) {
+    if (displayLockState.isLocked) {
+      showLogs = false
+    }
+  }
 
   val voiceMicPermissionLauncher =
     rememberLauncherForActivityResult(
@@ -175,7 +188,8 @@ fun WiredDisplayScreen(
 
   Scaffold(
     containerColor = Color.Black,
-    contentWindowInsets = WindowInsets.safeDrawing
+    contentWindowInsets =
+      if (displayLockState.isLocked) WindowInsets.displayCutout else WindowInsets.safeDrawing
   ) { innerPadding ->
     Column(
       modifier =
@@ -197,15 +211,17 @@ fun WiredDisplayScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-          IconButton(
-            onClick = onExit,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("wired_display_exit_button")
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "退出展示端",
-              tint = MaterialTheme.colorScheme.onSurface
-            )
+          if (!displayLockState.isLocked) {
+            IconButton(
+              onClick = onExit,
+              modifier = Modifier.minimumInteractiveComponentSize().testTag("wired_display_exit_button")
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "退出展示端",
+                tint = MaterialTheme.colorScheme.onSurface
+              )
+            }
           }
 
           Column(modifier = Modifier.weight(1f)) {
@@ -261,31 +277,35 @@ fun WiredDisplayScreen(
 
           UnifiedStatusPill(state = wiredState.state)
 
-          OutlinedButton(
-            onClick = { showLogs = !showLogs },
-            modifier =
-              Modifier.minimumInteractiveComponentSize().testTag("wired_display_toggle_logs_button")
-          ) {
-            Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(if (showLogs) "隐藏日志" else "日志")
-          }
-
-          if (wiredState.state == UnifiedTransportState.DISCONNECTED ||
-            wiredState.state == UnifiedTransportState.ERROR ||
-            wiredState.state == UnifiedTransportState.PERMISSION_REQUIRED ||
-            wiredState.state == UnifiedTransportState.IDLE
-          ) {
-            Button(
-              onClick = onRetry,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("wired_display_retry_button")
-            ) {
-              Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(4.dp))
-              Text("重试监听")
-            }
+          if (displayLockState.isLocked) {
+            DisplayLockedStatusPill(systemLockMode = displayLockState.systemLockMode)
           } else {
-            DisconnectButton(onClick = onDisconnect)
+            OutlinedButton(
+              onClick = { showLogs = !showLogs },
+              modifier =
+                Modifier.minimumInteractiveComponentSize().testTag("wired_display_toggle_logs_button")
+            ) {
+              Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(if (showLogs) "隐藏日志" else "日志")
+            }
+
+            if (wiredState.state == UnifiedTransportState.DISCONNECTED ||
+              wiredState.state == UnifiedTransportState.ERROR ||
+              wiredState.state == UnifiedTransportState.PERMISSION_REQUIRED ||
+              wiredState.state == UnifiedTransportState.IDLE
+            ) {
+              Button(
+                onClick = onRetry,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("wired_display_retry_button")
+              ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("重试监听")
+              }
+            } else {
+              DisconnectButton(onClick = onDisconnect)
+            }
           }
         }
       }
@@ -313,8 +333,8 @@ fun WiredDisplayScreen(
         WarningBanner(text = bannerText, isError = true)
       }
 
-      // Before CONNECTED, surface local IP / USB AOA probe controls cleanly
-      if (wiredState.state != UnifiedTransportState.CONNECTED) {
+      // Before CONNECTED, surface local IP / USB AOA probe controls cleanly (hidden when locked)
+      if (!displayLockState.isLocked && wiredState.state != UnifiedTransportState.CONNECTED) {
         if (wiredState.mode == TransportMode.ETHERNET) {
           EthernetDisplayDiagnosticBar(
             wiredState = wiredState,
@@ -453,7 +473,7 @@ fun WiredDisplayScreen(
         }
       }
 
-      if (showLogs) {
+      if (!displayLockState.isLocked && showLogs) {
         DebugLogPanel(
           logs = logs,
           expanded = true,

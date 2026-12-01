@@ -78,6 +78,12 @@ sealed interface CancellationSequenceCheckResult {
   data class Reject(val code: String, val reason: String) : CancellationSequenceCheckResult
 }
 
+sealed interface LockSequenceCheckResult {
+  data class AcceptNew(val seq: Long, val locked: Boolean) : LockSequenceCheckResult
+  data class DuplicateAck(val seq: Long, val locked: Boolean) : LockSequenceCheckResult
+  data class Reject(val code: String, val reason: String) : LockSequenceCheckResult
+}
+
 /**
  * Enforces per-session monotonic sequence numbers on the Display side across
  * SHOW_IMAGE, SHOW_QUESTION, SHOW_DRAWING, and SHOW_VOICE_PROMPT commands so stale messages never revert state.
@@ -97,6 +103,10 @@ class SessionSequenceGuard {
     private set
   var lastAppliedCancellationId: String? = null
     private set
+  var lastLockSeq: Long = 0L
+    private set
+  var lastAppliedLockState: Boolean? = null
+    private set
 
   fun bindSession(sessionId: String) {
     if (activeSessionId != sessionId) {
@@ -107,6 +117,8 @@ class SessionSequenceGuard {
       lastAppliedDrawingId = null
       lastAppliedVoiceId = null
       lastAppliedCancellationId = null
+      lastLockSeq = 0L
+      lastAppliedLockState = null
     }
   }
 
@@ -118,6 +130,8 @@ class SessionSequenceGuard {
     lastAppliedDrawingId = null
     lastAppliedVoiceId = null
     lastAppliedCancellationId = null
+    lastLockSeq = 0L
+    lastAppliedLockState = null
   }
 
   fun evaluate(command: ProtocolMessage.ShowImage): SequenceCheckResult {
@@ -270,6 +284,33 @@ class SessionSequenceGuard {
         CancellationSequenceCheckResult.Reject(
           "STALE_SEQUENCE",
           "Ignored stale/conflicting cancellation seq=${command.seq} (lastAppliedSeq=$lastAppliedSeq)"
+        )
+      }
+    }
+  }
+
+  fun evaluateLock(command: ProtocolMessage.SetDisplayLock): LockSequenceCheckResult {
+    val currentSession = activeSessionId
+      ?: return LockSequenceCheckResult.Reject("NO_ACTIVE_SESSION", "Handshake not completed")
+    if (command.sessionId != currentSession) {
+      return LockSequenceCheckResult.Reject(
+        "SESSION_MISMATCH",
+        "Expected session $currentSession but got ${command.sessionId}"
+      )
+    }
+    return when {
+      command.seq > lastLockSeq -> {
+        lastLockSeq = command.seq
+        lastAppliedLockState = command.locked
+        LockSequenceCheckResult.AcceptNew(command.seq, command.locked)
+      }
+      command.seq == lastLockSeq && command.locked == lastAppliedLockState -> {
+        LockSequenceCheckResult.DuplicateAck(command.seq, command.locked)
+      }
+      else -> {
+        LockSequenceCheckResult.Reject(
+          "STALE_LOCK_SEQUENCE",
+          "Ignored stale/conflicting lock seq=${command.seq} (lastLockSeq=$lastLockSeq)"
         )
       }
     }
